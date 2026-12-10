@@ -320,6 +320,13 @@ scan_disk() { # disk -> fills PART_KIND / PART_DESC for its partitions
         esac ;;
     esac
     rmdir "$m" 2>/dev/null || true
+    # NIXBOOT/NIXOS: what this installer creates — leftovers of an earlier attempt.
+    case "$label" in
+      NIXBOOT|NIXOS|NIXCRYPT)
+        if [ "${PART_KIND[$name]:-}" != esp-windows ]; then
+          PART_KIND[$name]=linux; os="NixOS (earlier install attempt)"
+        fi ;;
+    esac
     PART_DESC[$name]="$(printf '%-16s %8s  %s%s' "$name" "$size" "$os" "${label:+  [$label]}")"
   done < <(lsblk -J -p -o NAME,TYPE,PARTTYPE,FSTYPE,SIZE,LABEL "$disk" | jq -r '
     .blockdevices[0].children // [] | .[] | select(.type == "part")
@@ -425,12 +432,20 @@ choose_mode() {
     # Old boot loaders of the removed Linux on the shared Windows ESP.
     for p in $(parts "$DISK"); do
       [ "${PART_KIND[$p]:-}" = esp-windows ] || continue
-      local m d dirs=()
+      local m d dirs=() presel=()
       m=$(mktemp -d)
       if mount -o ro "$p" "$m" 2>/dev/null; then
         while read -r d; do
-          case ${d,,} in microsoft|boot) continue ;; esac
+          # Windows' own and the firmware vendor's folders are never offered.
+          case ${d,,} in
+            microsoft|boot|dell|hp|hpsa|lenovo|asus|acer|msi|gigabyte|toshiba|fujitsu|samsung|intel|amd|tools|memtest86) continue ;;
+          esac
           dirs+=("$p:$d")
+          # Pre-select only what looks like a Linux boot loader.
+          case ${d,,} in
+            arch|archlinux|grub|systemd|refind|fedora|ubuntu|debian|opensuse*|manjaro|endeavouros|cachyos|pop|mint|linuxmint|gentoo|void|nixos|limine|bazzite|centos|rocky|almalinux|linux)
+              presel+=("$p:$d") ;;
+          esac
         done < <(find "$m" -mindepth 2 -maxdepth 2 -ipath '*/efi/*' -type d -printf '%f\n')
         umount "$m"
       fi
@@ -438,8 +453,8 @@ choose_mode() {
       if [ ${#dirs[@]} -gt 0 ]; then
         title "Old boot loaders on the Windows EFI partition"
         info "Delete the ones of the Linux you're replacing (their firmware boot entries go too)."
-        picked=$(gum choose --no-limit --header "Delete from $p" \
-          --selected "$(IFS=,; echo "${dirs[*]}")" "${dirs[@]}") || picked=""
+        picked=$(gum choose --no-limit --header "Delete from $p (space toggles)" \
+          --selected "$(IFS=,; echo "${presel[*]:-}")" "${dirs[@]}") || picked=""
         if [ -n "$picked" ]; then
           while read -r d; do CLEAN_EFI_DIRS+=("$d"); done <<<"$picked"
         fi
@@ -597,7 +612,7 @@ clean_efi_dirs() {
   for item in "${CLEAN_EFI_DIRS[@]}"; do
     part=${item%%:*}; dir=${item#*:}
     m=$(mktemp -d)
-    mount "$part" "$m"
+    mount -t vfat "$part" "$m"
     rm -rf "$m/EFI/$dir" "$m/efi/$dir" 2>/dev/null || true
     find "$m" -mindepth 2 -maxdepth 2 -ipath "*/efi/$dir" -type d -exec rm -rf {} +
     umount "$m"; rmdir "$m"
@@ -638,6 +653,11 @@ partition_disk() {
 }
 
 format_and_mount() {
+  # Old signatures (the replaced Linux's ext4, ...) can confuse type
+  # detection; wipe them, and always mount with an explicit type.
+  wipefs -af "$ESP_PART" "$ROOT_PART"
+  modprobe btrfs 2>/dev/null || true
+  modprobe vfat 2>/dev/null || true
   mkfs.fat -F 32 -n NIXBOOT "$ESP_PART"
   local dev=$ROOT_PART
   if $ENCRYPT; then
@@ -647,18 +667,19 @@ format_and_mount() {
     dev=/dev/mapper/$CRYPT_NAME
   fi
   mkfs.btrfs -f -L NIXOS "$dev"
+  udevadm settle 2>/dev/null || sleep 2
   mkdir -p "$MNT"
-  mount "$dev" "$MNT"
+  mount -t btrfs "$dev" "$MNT"
   local sv
   for sv in @ @home @nix @log; do btrfs subvolume create "$MNT/$sv"; done
   umount "$MNT"
   local o=compress=zstd:1,noatime
-  mount -o "subvol=@,$o" "$dev" "$MNT"
+  mount -t btrfs -o "subvol=@,$o" "$dev" "$MNT"
   mkdir -p "$MNT"/{home,nix,var/log,boot}
-  mount -o "subvol=@home,$o" "$dev" "$MNT/home"
-  mount -o "subvol=@nix,$o" "$dev" "$MNT/nix"
-  mount -o "subvol=@log,$o" "$dev" "$MNT/var/log"
-  mount -o umask=0077 "$ESP_PART" "$MNT/boot"
+  mount -t btrfs -o "subvol=@home,$o" "$dev" "$MNT/home"
+  mount -t btrfs -o "subvol=@nix,$o" "$dev" "$MNT/nix"
+  mount -t btrfs -o "subvol=@log,$o" "$dev" "$MNT/var/log"
+  mount -t vfat -o umask=0077 "$ESP_PART" "$MNT/boot"
   ROOT_FS_DEV=$dev
   keep ROOT_FS_DEV
 }
