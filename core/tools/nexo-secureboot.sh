@@ -42,8 +42,21 @@ cmd_status() {
   echo "── Secure Boot"
   sbctl status || true
   echo
-  echo "── Signed files"
-  sbctl verify 2>/dev/null | sed 's/^/  /' || true
+  echo "── Boot chain"
+  local v other
+  v=$(sbctl verify 2>/dev/null || true)
+  if grep -qiE 'limine/BOOTX64\.EFI is signed' <<<"$v"; then
+    ok "Limine is signed with this machine's key"
+  else
+    warn "Limine is not signed — run: nexo-secureboot enroll  (or: sudo nixos-rebuild boot)"
+  fi
+  echo "  Kernels and initrds are not signed, and don't need to be: Limine checks their"
+  echo "  BLAKE2 hashes against limine.conf, whose own hash is built into the signed Limine."
+  other=$(grep -iv 'limine/BOOTX64\.EFI' <<<"$v" | grep -iv 'bzImage\|initrd' | grep -i 'not signed' || true)
+  if [ -n "$other" ]; then
+    echo "  Other unsigned EFI files (old boot loaders nothing starts anymore — can be deleted):"
+    sed 's/^/    /' <<<"$other"
+  fi
   echo
   echo "── TPM"
   if [ -e /dev/tpmrm0 ]; then ok "TPM 2.0 present"; else warn "no TPM 2.0 device"; fi
