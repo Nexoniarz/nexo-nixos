@@ -537,6 +537,8 @@ copy_repo() { # dest
   mkdir -p "$1"
   # Everything except build results; keeps .git so the history comes along.
   tar -C "$REPO" --exclude='./result' --exclude='./result-*' -cf - . | tar -C "$1" -xf -
+  # From `nix run` the source is the read-only Nix store; make the copy editable.
+  chmod -R u+w "$1"
 }
 
 git_track() { # repo

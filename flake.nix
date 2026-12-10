@@ -43,7 +43,7 @@
       apps.${system}.install = {
         type = "app";
         program = toString (pkgs.writeShellScript "nexo-install" ''
-          exec ${pkgs.bash}/bin/bash ${./install.sh} "$@"
+          exec ${pkgs.bash}/bin/bash ${self}/install.sh "$@"
         '');
       };
 
