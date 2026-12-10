@@ -13,11 +13,12 @@ set -euo pipefail
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 LOG=/tmp/nexo-install.log
-STATE=/tmp/nexo-install.state   # variables steps hand back (they run in subshells)
+STATE=/tmp/nexo-install.state
+ACCOUNTS=/tmp/nexo-install.accounts.json
+PASSWORDS=/tmp/nexo-install.passwords   # user:password lines, root-only, shredded after use   # variables steps hand back (they run in subshells)
 MNT=/mnt
 ESP_MIB=2048             # Limine keeps kernels + initrds on the ESP
 MIN_ROOT_GIB=40
-USER_NAME=nexoniarz
 CRYPT_NAME=cryptroot
 
 ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
@@ -49,6 +50,9 @@ if $missing; then
     nixpkgs#efibootmgr nixpkgs#util-linux nixpkgs#ntfs3g \
     --command bash "$0" "$@"
 fi
+
+# Never leave typed passwords lying around in /tmp.
+trap 'shred -u "$PASSWORDS" 2>/dev/null || rm -f "$PASSWORDS"' EXIT
 
 # ── look & feel (Catppuccin Mocha) ───────────────────────────────────────────
 export GUM_CHOOSE_CURSOR_FOREGROUND="#89b4fa" GUM_CHOOSE_SELECTED_FOREGROUND="#a6e3a1"
@@ -348,8 +352,12 @@ choose_options() {
     ENCRYPT=false
   fi
 
-  title "Account"
-  USER_PASS=$(ask_password "Password for $USER_NAME")
+  title "Accounts"
+  rm -f "$ACCOUNTS" "$PASSWORDS"
+  [ -f "$REPO/hosts/$PRESET/accounts.json" ] && cp "$REPO/hosts/$PRESET/accounts.json" "$ACCOUNTS"
+  NEXO_FLAKE="$REPO" bash "$REPO/core/tools/nexo-accounts.sh" \
+    --file "$ACCOUNTS" --passwords "$PASSWORDS" --host "$PRESET" || die "Accounts were not set."
+  [ -s "$PASSWORDS" ] || die "No passwords were set."
 
   title "Secure Boot"
   local sb
@@ -384,6 +392,7 @@ confirm_plan() {
   esac
   lines+=("Layout      ${ESP_MIB} MiB EFI (Limine) + Btrfs @ @home @nix @log, zram swap")
   lines+=("Encryption  $($ENCRYPT && echo 'LUKS2 (argon2id)' || echo 'none')")
+  lines+=("Accounts    $(jq -r '[.users | to_entries[] | .key + (if .value.admin then " (admin)" else "" end)] | join(", ")' "$ACCOUNTS")")
   lines+=("SecureBoot  own keys$($ENROLL && echo ', enrolled now' || echo ', enroll later')")
   box "${lines[@]}"
   if [ "$MODE" = erase ]; then
@@ -559,8 +568,9 @@ setup_secureboot() {
   cp -a /var/lib/sbctl "$MNT/var/lib/"
 }
 
-set_user_password() {
-  printf '%s:%s\n' "$USER_NAME" "$USER_PASS" | nixos-enter --root "$MNT" -- chpasswd
+set_passwords() {
+  nixos-enter --root "$MNT" -- chpasswd < "$PASSWORDS"
+  shred -u "$PASSWORDS" 2>/dev/null || rm -f "$PASSWORDS"
 }
 
 do_install() {
@@ -571,6 +581,7 @@ do_install() {
   step "Formatting ($($ENCRYPT && echo 'LUKS2 + ')Btrfs) and mounting" format_and_mount
   step "Copying the configuration to /etc/nixos" copy_repo "$target"
   step "Writing hardware-configuration.nix and install.nix" write_host_files "$target"
+  step "Writing accounts.json" cp "$ACCOUNTS" "$target/hosts/$PRESET/accounts.json"
   step "Looking for other operating systems" \
     bash "$REPO/core/tools/nexo-detect-os.sh" --output "$target/hosts/$PRESET/other-systems.json" --own-esp "$ESP_PART"
   info "$(jq -r 'if length == 0 then "  none found" else .[] | "  • \(.name)" end' "$target/hosts/$PRESET/other-systems.json")"
@@ -578,7 +589,7 @@ do_install() {
   step "Secure Boot keys" setup_secureboot
   loud "Building and installing NixOS ($PRESET) — this takes a while" \
     nixos-install --root "$MNT" --flake "path:$target#$PRESET" --no-root-passwd --no-channel-copy
-  step "Setting the password for $USER_NAME" set_user_password
+  step "Setting account passwords" set_passwords
   step "Final git registration" git_track "$target"
 
   local next=("$(gum style --bold --foreground '#a6e3a1' '✔ Installed.')" "")
@@ -591,6 +602,7 @@ do_install() {
       "  nexo-secureboot enroll     then turn Secure Boot ON")
   fi
   $ENCRYPT && next+=("" "With Secure Boot on, let the TPM unlock the disk:  nexo-secureboot tpm")
+  next+=("" "Add or change accounts any time:  nexo-accounts")
   next+=("" "Rebuild later with:  nexo-rebuild   (or: sudo nixos-rebuild switch --flake /etc/nixos)")
   box "${next[@]}"
 }

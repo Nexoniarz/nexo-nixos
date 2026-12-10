@@ -64,8 +64,9 @@ sudo ./install.sh
    - `replace`: delete an old Linux and keep Windows. Windows partitions are never offered.
      The old distro's boot loader folders on the Windows EFI partition (and their firmware
      entries) can be removed too.
-4. **Encryption**: LUKS2 or none. **Password** for `nexoniarz`.
-5. **Secure Boot**: if the firmware is in Setup Mode, keys can be enrolled right away.
+4. **Encryption**: LUKS2 or none.
+5. **Accounts**: password for `nexoniarz`, plus any other accounts (see [Accounts](#accounts)).
+6. **Secure Boot**: if the firmware is in Setup Mode, keys can be enrolled right away.
 
 Layout: a new 2 GiB EFI partition (Limine keeps kernels there; Windows' 100 MB one
 is left alone) + Btrfs (`@ @home @nix @log`, zstd) on the rest. Swap is zram.
@@ -111,6 +112,28 @@ kernel/initrd, so nothing on the ESP can be swapped. Microsoft's keys are enroll
 too, so Windows and GPU option ROMs keep booting. Windows is chainloaded by
 Limine, which can make BitLocker ask for its recovery key once (or after
 firmware changes). Choosing Windows from the firmware boot menu avoids that.
+
+## Accounts
+
+```sh
+nexo-accounts
+```
+
+A menu to add, edit and remove accounts on this machine, then rebuild:
+
+- **Admin** (sudo) or **standard**
+- **Shell**: zsh, bash or fish
+- **Apps**: `all` gives the same personal apps as nexoniarz (Blender, GIMP, dev tools, games…);
+  `basic` gives only the system-wide ones
+- **Groups**: VMs (libvirtd), DDC brightness (i2c), USB gadgets (plugdev), serial ports (dialout)…
+- **Password**, and **autologin** for the machine
+
+The installer uses the same menu. Accounts are stored per machine in
+`hosts/<host>/accounts.json`. **Passwords are never written to the repo**: they're set
+on the machine (`chpasswd`). When you remove an account, the tool asks whether to delete its home folder too.
+`nexoniarz` is the main account and can't be removed.
+
+The repo is public, so usernames and full names in `accounts.json` are visible on GitHub.
 
 ## Everyday
 
