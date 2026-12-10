@@ -1,0 +1,52 @@
+{
+  description = "Nexoniarz's NixOS: one config, three machines";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+
+      # Every folder in hosts/ with a default.nix is a preset. The flake
+      # attribute is the hostname, so `nixos-rebuild switch --flake /etc/nixos`
+      # picks the right one by itself.
+      hostNames = builtins.filter
+        (n: builtins.pathExists (./hosts + "/${n}/default.nix"))
+        (builtins.attrNames (nixpkgs.lib.filterAttrs (_: t: t == "directory") (builtins.readDir ./hosts)));
+
+      optional = path: nixpkgs.lib.optional (builtins.pathExists path) path;
+
+      mkHost = name:
+        let dir = ./hosts + "/${name}";
+        in nixpkgs.lib.nixosSystem {
+          modules = [
+            ./core
+            dir
+            (if builtins.pathExists (dir + "/hardware-configuration.nix")
+             then dir + "/hardware-configuration.nix"
+             else ./hosts/placeholder-hardware.nix)
+            {
+              nexo.hostDir = dir;
+              nixpkgs.hostPlatform = system;
+              system.configurationRevision = self.rev or self.dirtyRev or null;
+            }
+          ]
+          # Written by install.sh: disks, LUKS and stateVersion of a fresh install.
+          ++ optional (dir + "/install.nix");
+        };
+    in
+    {
+      nixosConfigurations = nixpkgs.lib.genAttrs hostNames mkHost;
+
+      # `nix run .#install` (as root) from a NixOS live USB.
+      apps.${system}.install = {
+        type = "app";
+        program = toString (pkgs.writeShellScript "nexo-install" ''
+          exec ${pkgs.bash}/bin/bash ${./install.sh} "$@"
+        '');
+      };
+
+      formatter.${system} = pkgs.nixfmt;
+    };
+}

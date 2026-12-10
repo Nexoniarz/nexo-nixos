@@ -1,0 +1,678 @@
+#!/usr/bin/env bash
+# nexo install — TUI installer for this NixOS configuration.
+#
+#   From a NixOS live USB:   sudo ./install.sh        (or: sudo nix run .#install)
+#   On an installed NixOS:   sudo ./install.sh        -> "Adopt this machine"
+#
+# Fresh install: pick a preset (nexo-pc / nexo-laptop / nexo-aio, detected
+# automatically), a disk, and how to use it: erase it, use free space next to
+# Windows, or replace an old Linux while keeping Windows. Btrfs, optional
+# LUKS2, Limine with this machine's own Secure Boot keys, other OSes detected.
+set -euo pipefail
+
+export LC_ALL=C.UTF-8 LANG=C.UTF-8
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+LOG=/tmp/nexo-install.log
+STATE=/tmp/nexo-install.state   # variables steps hand back (they run in subshells)
+MNT=/mnt
+ESP_MIB=2048             # Limine keeps kernels + initrds on the ESP
+MIN_ROOT_GIB=40
+USER_NAME=nexoniarz
+CRYPT_NAME=cryptroot
+
+ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+MSR_TYPE=e3c9e316-0b5c-4db8-817d-f92df00215ae
+WINRE_TYPE=de94bba4-06d1-4d40-a16a-bfd50179d6ac
+BASICDATA_TYPE=ebd0a0a2-b9e5-4433-87c0-68b6b72699c7
+LINUXFS_TYPE=0fc63daf-8483-4772-8e79-3d69d8477de4
+LINUXSWAP_TYPE=0657fd6d-a4ab-43c4-84e5-0933c84b4f4f
+LINUXHOME_TYPE=933ac7e1-2eb4-4f13-b844-0e14e2aef915
+LINUXROOT_TYPE=4f68bce3-e8cd-4db1-96e7-fbcaf984b709
+
+# ── bootstrap ────────────────────────────────────────────────────────────────
+if [ "$(id -u)" != 0 ]; then
+  exec sudo -E bash "$0" "$@"
+fi
+
+NEEDED=(gum parted sgdisk cryptsetup mkfs.btrfs mkfs.fat jq git sbctl lspci efibootmgr partprobe wipefs blkid findmnt)
+missing=false
+for c in "${NEEDED[@]}"; do command -v "$c" >/dev/null || missing=true; done
+if $missing; then
+  if [ -n "${NEXO_BOOTSTRAPPED:-}" ]; then
+    echo "Still missing tools after bootstrap: ${NEEDED[*]}" >&2; exit 1
+  fi
+  echo "Fetching installer tools (gum, parted, cryptsetup, sbctl...)..."
+  export NEXO_BOOTSTRAPPED=1
+  exec nix --extra-experimental-features "nix-command flakes" shell \
+    nixpkgs#gum nixpkgs#parted nixpkgs#gptfdisk nixpkgs#cryptsetup nixpkgs#btrfs-progs \
+    nixpkgs#dosfstools nixpkgs#jq nixpkgs#git nixpkgs#sbctl nixpkgs#pciutils \
+    nixpkgs#efibootmgr nixpkgs#util-linux nixpkgs#ntfs3g \
+    --command bash "$0" "$@"
+fi
+
+# ── look & feel (Catppuccin Mocha) ───────────────────────────────────────────
+export GUM_CHOOSE_CURSOR_FOREGROUND="#89b4fa" GUM_CHOOSE_SELECTED_FOREGROUND="#a6e3a1"
+export GUM_CHOOSE_HEADER_FOREGROUND="#cba6f7" GUM_CHOOSE_ITEM_FOREGROUND="#cdd6f4"
+export GUM_INPUT_CURSOR_FOREGROUND="#89b4fa" GUM_INPUT_PROMPT_FOREGROUND="#cba6f7"
+export GUM_INPUT_HEADER_FOREGROUND="#cba6f7"
+export GUM_CONFIRM_PROMPT_FOREGROUND="#cba6f7" GUM_CONFIRM_SELECTED_BACKGROUND="#89b4fa"
+export GUM_CONFIRM_SELECTED_FOREGROUND="#1e1e2e" GUM_CONFIRM_UNSELECTED_BACKGROUND="#313244"
+export GUM_SPIN_SPINNER_FOREGROUND="#f5c2e7" GUM_SPIN_SPINNER=dot
+
+title() { gum style --foreground "#89b4fa" --bold --margin "1 0 0 0" "$*"; }
+info()  { gum style --foreground "#a6adc8" "$*"; }
+ok()    { gum style --foreground "#a6e3a1" "✔ $*"; }
+warn()  { gum style --foreground "#f9e2af" "! $*"; }
+err()   { gum style --foreground "#f38ba8" "✘ $*" >&2; }
+die()   { err "$*"; echo "  log: $LOG" >&2; exit 1; }
+box()   { gum style --border rounded --border-foreground "#585b70" --padding "1 2" --margin "1 0" "$@"; }
+
+banner() {
+  clear
+  gum style --border double --border-foreground "#89b4fa" --foreground "#cdd6f4" \
+    --align center --width 60 --padding "1 4" --margin "1 2" \
+    "$(gum style --foreground '#89b4fa' --bold '❄  nexo install')" \
+    "" "NixOS · Limine · Secure Boot · Btrfs" \
+    "$(gum style --foreground '#7f849c' "$(cd "$REPO" && git rev-parse --short HEAD 2>/dev/null || echo 'local copy')")"
+}
+
+# Run a step quietly with a spinner; on failure show the log tail.
+# The step runs in a background subshell so `set -e` really applies inside
+# it (bash ignores -e in functions called from `if`/`||`). Variables it
+# wants to keep are written to $STATE with `keep`, and read back here.
+keep() { declare -p "$@" | sed "s/^declare /declare -g /" >> "$STATE"; }
+step() { # description command...
+  local desc=$1 pid rc=0; shift
+  echo "── $desc: $*" >> "$LOG"
+  ( set -euo pipefail; "$@" ) >>"$LOG" 2>&1 </dev/null &
+  pid=$!
+  gum spin --title "$desc..." -- bash -c "while kill -0 $pid 2>/dev/null; do sleep 0.2; done" || true
+  wait "$pid" || rc=$?
+  # shellcheck disable=SC1090
+  [ -s "$STATE" ] && . "$STATE"
+  if [ "$rc" = 0 ]; then
+    ok "$desc"
+  else
+    err "$desc failed (exit $rc)"
+    tail -n 25 "$LOG" | gum style --foreground "#f38ba8" --margin "0 2"
+    exit 1
+  fi
+}
+# Same, but the command's output stays visible (long builds).
+loud() { # description command...
+  local desc=$1; shift
+  title "$desc"
+  echo "── $desc: $*" >> "$LOG"
+  if "$@" 2>&1 | tee -a "$LOG"; then ok "$desc"; else die "$desc failed"; fi
+}
+
+settle() { partprobe "$1" 2>/dev/null || true; udevadm settle 2>/dev/null || sleep 2; }
+gib() { awk -v b="$1" 'BEGIN { printf "%.1f GiB", b / 1073741824 }'; }
+
+ask_password() { # prompt -> stdout (asks twice)
+  local a b
+  while true; do
+    a=$(gum input --password --header "$1" --placeholder "password") || exit 1
+    [ -n "$a" ] || { warn "Empty — try again." >&2; continue; }
+    b=$(gum input --password --header "Repeat it" --placeholder "password") || exit 1
+    [ "$a" = "$b" ] && { printf '%s' "$a"; return; }
+    warn "They don't match — try again." >&2
+  done
+}
+
+# ── hardware → preset ────────────────────────────────────────────────────────
+suggest_preset() {
+  local dmi pci
+  dmi="$(cat /sys/class/dmi/id/{sys_vendor,product_name,board_name} 2>/dev/null | tr '\n' ' ')"
+  pci="$(lspci -nn 2>/dev/null)"
+  case "$dmi" in
+    *"OptiPlex 7470"*) echo nexo-aio; return ;;
+    *FA507*|*"TUF Gaming A15"*) echo nexo-laptop; return ;;
+    *"B550 AORUS ELITE AX"*) echo nexo-pc; return ;;
+  esac
+  if grep -q '1002:1638' <<<"$pci"; then echo nexo-pc       # Cezanne (5700G)
+  elif grep -q '1002:1681' <<<"$pci"; then echo nexo-laptop # Rembrandt (680M)
+  elif grep -q '8086:3e9[28b]' <<<"$pci"; then echo nexo-aio  # UHD 630
+  fi
+}
+
+preset_desc() { # first comment line of hosts/<h>/default.nix
+  sed -n '1s/^# *//p' "$REPO/hosts/$1/default.nix"
+}
+
+choose_preset() {
+  local suggested presets=() labels=() h choice
+  suggested=$(suggest_preset || true)
+  for h in "$REPO"/hosts/*/default.nix; do
+    h=$(basename "$(dirname "$h")")
+    presets+=("$h")
+    if [ "$h" = "$suggested" ]; then
+      labels=("$h  ·  $(preset_desc "$h")  ← this hardware" "${labels[@]}")
+    else
+      labels+=("$h  ·  $(preset_desc "$h")")
+    fi
+  done
+  title "Which machine is this?"
+  [ -n "$suggested" ] && info "Detected: $suggested"
+  choice=$(gum choose --header "Preset" "${labels[@]}") || exit 1
+  PRESET=${choice%%  ·*}
+}
+
+# ── disks ────────────────────────────────────────────────────────────────────
+live_disk() { # the USB stick we booted from
+  local src
+  for m in /iso /run/rootfsbase /nix/.ro-store; do
+    src=$(findmnt -no SOURCE "$m" 2>/dev/null | head -n1) || true
+    [ -b "${src:-}" ] && { lsblk -no PKNAME -p "$src" | head -n1; return; }
+  done
+}
+
+parts() { lsblk -rnpo NAME,TYPE "$1" | awk '$2 == "part" { print $1 }'; }
+
+declare -A PART_KIND PART_DESC
+scan_disk() { # disk -> fills PART_KIND / PART_DESC for its partitions
+  local disk=$1 name parttype fstype size label m os
+  while IFS=$'\x1f' read -r name parttype fstype size label; do
+    parttype=${parttype,,}
+    m=$(mktemp -d)
+    os=""
+    case "$parttype" in
+      "$ESP_TYPE")
+        if mount -o ro "$name" "$m" 2>/dev/null; then
+          if find "$m" -maxdepth 4 -ipath '*/efi/microsoft/boot/bootmgfw.efi' | grep -q .; then
+            PART_KIND[$name]=esp-windows; os="EFI · Windows Boot Manager"
+          else
+            PART_KIND[$name]=esp; os="EFI · $(find "$m" -mindepth 2 -maxdepth 2 -ipath '*/efi/*' -type d -printf '%f ' 2>/dev/null)"
+          fi
+          umount "$m"
+        else
+          PART_KIND[$name]=esp; os="EFI"
+        fi ;;
+      "$MSR_TYPE") PART_KIND[$name]=windows; os="Microsoft reserved" ;;
+      "$WINRE_TYPE") PART_KIND[$name]=windows; os="Windows recovery" ;;
+      *)
+        case "$fstype" in
+          BitLocker) PART_KIND[$name]=windows; os="BitLocker (Windows)" ;;
+          ntfs)
+            PART_KIND[$name]=data; os="NTFS data"
+            if mount -t ntfs3 -o ro "$name" "$m" 2>/dev/null; then
+              [ -d "$m/Windows/System32" ] && { PART_KIND[$name]=windows; os="Windows"; }
+              umount "$m"
+            fi ;;
+          vfat|exfat) PART_KIND[$name]=data; os="${fstype^^} data" ;;
+          swap) PART_KIND[$name]=linux; os="Linux swap" ;;
+          crypto_LUKS) PART_KIND[$name]=linux; os="LUKS encrypted (Linux)" ;;
+          ext4|ext3|ext2|btrfs|xfs|f2fs)
+            PART_KIND[$name]=linux; os="Linux ($fstype)"
+            if mount -o ro "$name" "$m" 2>/dev/null; then
+              local r
+              for r in "" @ @root root; do
+                if [ -e "$m/$r/etc/NIXOS" ]; then os="NixOS ($fstype)"; break; fi
+                if [ -f "$m/$r/etc/os-release" ] || [ -f "$m/$r/usr/lib/os-release" ]; then
+                  # Read, never source: it's a file from another disk.
+                  os="$(cat "$m/$r/usr/lib/os-release" "$m/$r/etc/os-release" 2>/dev/null |
+                    sed -n 's/^PRETTY_NAME=//p' | head -n1 | tr -d '"')"
+                  os="${os:-Linux} ($fstype)"
+                  break
+                fi
+              done
+              umount "$m"
+            fi ;;
+          *)
+            case "$parttype" in
+              "$LINUXFS_TYPE"|"$LINUXSWAP_TYPE"|"$LINUXHOME_TYPE"|"$LINUXROOT_TYPE") PART_KIND[$name]=linux; os="Linux" ;;
+              "$BASICDATA_TYPE") PART_KIND[$name]=data; os="data" ;;
+              *) PART_KIND[$name]=other; os="${fstype:-unknown}" ;;
+            esac ;;
+        esac ;;
+    esac
+    rmdir "$m" 2>/dev/null || true
+    PART_DESC[$name]="$(printf '%-16s %8s  %s%s' "$name" "$size" "$os" "${label:+  [$label]}")"
+  done < <(lsblk -J -p -o NAME,TYPE,PARTTYPE,FSTYPE,SIZE,LABEL "$disk" | jq -r '
+    .blockdevices[0].children // [] | .[] | select(.type == "part")
+    | [.name, (.parttype // ""), (.fstype // ""), (.size // ""), (.label // "")] | join("\u001f")')
+}
+
+disk_summary() { # disk -> short "Windows + Fedora" text
+  local disk=$1 p kinds=""
+  for p in "${!PART_KIND[@]}"; do
+    [[ $p == "$disk"* ]] || continue
+    case ${PART_KIND[$p]} in
+      windows|esp-windows) [[ $kinds == *Windows* ]] || kinds+="Windows " ;;
+      linux) [[ $kinds == *Linux* ]] || kinds+="Linux " ;;
+    esac
+  done
+  echo "${kinds:-no OS found}"
+}
+
+largest_free() { # disk -> "startMiB endMiB sizeMiB" of the biggest free gap
+  parted -m -s "$1" unit MiB print free 2>/dev/null | awk -F: '
+    $5 == "free;" || $5 == "free" {
+      s = $2; e = $3; sub(/MiB/, "", s); sub(/MiB/, "", e)
+      s = int(s) + 1; e = int(e) - 1
+      if (e - s > best) { best = e - s; bs = s; be = e }
+    }
+    END { if (best > 0) print bs, be, best; else print "0 0 0" }'
+}
+
+choose_disk() {
+  local live d entries=() model size choice
+  live=$(live_disk || true)
+  while read -r d; do
+    [ "$d" = "$live" ] && continue
+    scan_disk "$d"
+    size=$(lsblk -dnbo SIZE "$d"); model=$(lsblk -dno MODEL "$d" | sed 's/ *$//')
+    entries+=("$(printf '%-14s %10s  %-28s %s' "$d" "$(gib "$size")" "${model:0:28}" "$(disk_summary "$d")")")
+  done < <(lsblk -dnpo NAME,TYPE | awk '$2 == "disk" && $1 !~ /zram|loop|sr[0-9]/ { print $1 }')
+  [ ${#entries[@]} -gt 0 ] || die "No disks found."
+  title "Install on which disk?"
+  choice=$(gum choose --header "Disk" "${entries[@]}") || exit 1
+  DISK=${choice%% *}
+  local p
+  box "$(echo "$DISK — current layout"; for p in $(parts "$DISK"); do echo "  ${PART_DESC[$p]:-$p}"; done)"
+}
+
+# ── installation plan ────────────────────────────────────────────────────────
+MODE="" REMOVE=() CLEAN_EFI_DIRS=()
+choose_mode() {
+  local free opts=() choice p linux=() keep_windows=false
+  read -r _ _ free < <(largest_free "$DISK")
+  for p in $(parts "$DISK"); do
+    case ${PART_KIND[$p]:-} in
+      linux) linux+=("$p") ;;
+      windows|esp-windows) keep_windows=true ;;
+    esac
+  done
+  opts+=("erase     Erase the whole disk")
+  if [ "$free" -ge $(( MIN_ROOT_GIB * 1024 + ESP_MIB )) ]; then
+    opts+=("free      Use the free space ($((free / 1024)) GiB), keep everything else")
+  fi
+  if [ ${#linux[@]} -gt 0 ]; then
+    if $keep_windows; then
+      opts+=("replace   Replace the old Linux, keep Windows")
+    else
+      opts+=("replace   Replace partitions I choose, keep the rest")
+    fi
+  fi
+  title "How should the disk be used?"
+  $keep_windows && info "Windows is on this disk. 'erase' would delete it."
+  choice=$(gum choose --header "Mode" "${opts[@]}") || exit 1
+  MODE=${choice%% *}
+
+  if [ "$MODE" = replace ]; then
+    local items=() sel=() picked
+    for p in $(parts "$DISK"); do
+      case ${PART_KIND[$p]:-} in
+        windows|esp-windows) continue ;;   # never offered
+      esac
+      items+=("${PART_DESC[$p]}")
+      [ "${PART_KIND[$p]}" = linux ] && sel+=("${PART_DESC[$p]}")
+    done
+    title "Which partitions should go?"
+    info "Windows partitions and its EFI partition are not listed and stay untouched. Space to select, Enter to confirm."
+    picked=$(gum choose --no-limit --header "Delete" \
+      --selected "$(IFS=,; echo "${sel[*]}")" "${items[@]}") || exit 1
+    [ -n "$picked" ] || die "Nothing selected."
+    while read -r p; do REMOVE+=("${p%% *}"); done <<<"$picked"
+
+    # Old boot loaders of the removed Linux on the shared Windows ESP.
+    for p in $(parts "$DISK"); do
+      [ "${PART_KIND[$p]:-}" = esp-windows ] || continue
+      local m d dirs=()
+      m=$(mktemp -d)
+      if mount -o ro "$p" "$m" 2>/dev/null; then
+        while read -r d; do
+          case ${d,,} in microsoft|boot) continue ;; esac
+          dirs+=("$p:$d")
+        done < <(find "$m" -mindepth 2 -maxdepth 2 -ipath '*/efi/*' -type d -printf '%f\n')
+        umount "$m"
+      fi
+      rmdir "$m"
+      if [ ${#dirs[@]} -gt 0 ]; then
+        title "Old boot loaders on the Windows EFI partition"
+        info "Delete the ones of the Linux you're replacing (their firmware boot entries go too)."
+        picked=$(gum choose --no-limit --header "Delete from $p" \
+          --selected "$(IFS=,; echo "${dirs[*]}")" "${dirs[@]}") || true
+        [ -n "$picked" ] && while read -r d; do CLEAN_EFI_DIRS+=("$d"); done <<<"$picked"
+      fi
+    done
+  fi
+}
+
+choose_options() {
+  title "Encryption"
+  if gum confirm "Encrypt the system with LUKS2? (TPM2 unlock can be added after Secure Boot is on)"; then
+    ENCRYPT=true
+    LUKS_PASS=$(ask_password "Disk encryption passphrase (keep it — it's the fallback when the TPM says no)")
+  else
+    ENCRYPT=false
+  fi
+
+  title "Account"
+  USER_PASS=$(ask_password "Password for $USER_NAME")
+
+  title "Secure Boot"
+  local sb
+  sb=$(sbctl status --json 2>/dev/null || echo '{}')
+  SB_SETUP=$(jq -r '.setup_mode // false' <<<"$sb")
+  SB_ON=$(jq -r '.secure_boot // false' <<<"$sb")
+  ENROLL=false
+  if [ "$SB_SETUP" = true ]; then
+    info "The firmware is in Setup Mode."
+    if gum confirm "Create this machine's keys and enroll them now (with Microsoft's, so Windows and GPU firmware keep working)?"; then
+      ENROLL=true
+    fi
+  else
+    info "Keys for this machine will be created and Limine signed with them."
+    info "To enforce them later: put the firmware in Setup Mode and run 'nexo-secureboot enroll'."
+    [ "$SB_ON" = true ] && warn "Secure Boot is ON right now with other keys: the new system won't boot until you enroll its keys or turn Secure Boot off."
+  fi
+}
+
+confirm_plan() {
+  local lines=() p
+  lines+=("$(gum style --bold --foreground '#89b4fa' 'Ready to install')" "")
+  lines+=("Preset      $PRESET")
+  lines+=("Disk        $DISK  ($(gib "$(lsblk -dnbo SIZE "$DISK")"))")
+  case $MODE in
+    erase) lines+=("Mode        $(gum style --foreground '#f38ba8' 'ERASE EVERYTHING on the disk')") ;;
+    free) lines+=("Mode        use free space, nothing deleted") ;;
+    replace)
+      lines+=("Mode        replace — delete:")
+      for p in "${REMOVE[@]}"; do lines+=("              $(gum style --foreground '#f38ba8' "${PART_DESC[$p]}")"); done
+      for p in "${CLEAN_EFI_DIRS[@]}"; do lines+=("              $(gum style --foreground '#f9e2af' "EFI/${p#*:} on ${p%%:*}")"); done ;;
+  esac
+  lines+=("Layout      ${ESP_MIB} MiB EFI (Limine) + Btrfs @ @home @nix @log, zram swap")
+  lines+=("Encryption  $($ENCRYPT && echo 'LUKS2 (argon2id)' || echo 'none')")
+  lines+=("SecureBoot  own keys$($ENROLL && echo ', enrolled now' || echo ', enroll later')")
+  box "${lines[@]}"
+  if [ "$MODE" = erase ]; then
+    local typed
+    typed=$(gum input --header "Type ERASE to wipe $DISK" --placeholder ERASE) || exit 1
+    [ "$typed" = ERASE ] || die "Cancelled."
+  else
+    gum confirm --default=false "Write the changes to $DISK?" || die "Cancelled."
+  fi
+}
+
+# ── disk work ────────────────────────────────────────────────────────────────
+release_disk() {
+  local p
+  swapoff -a 2>/dev/null || true
+  umount -R "$MNT" 2>/dev/null || true
+  cryptsetup close "$CRYPT_NAME" 2>/dev/null || true
+  for p in $(lsblk -rnpo NAME "$DISK" | tac); do   # children (mappers) first
+    umount "$p" 2>/dev/null || true
+    [[ $p == /dev/mapper/* ]] && cryptsetup close "$p" 2>/dev/null || true
+  done
+}
+
+partnum() { cat "/sys/class/block/$(basename "$1")/partition"; }
+
+new_partition() { # name fstype start end -> prints the new partition's device
+  local before after
+  before=$(parts "$DISK" | sort)
+  parted -s -a optimal "$DISK" unit MiB mkpart "$1" "$2" "$3" "$4" >&2
+  settle "$DISK"
+  after=$(parts "$DISK" | sort)
+  comm -13 <(echo "$before") <(echo "$after") | head -n1
+}
+
+clean_efi_dirs() {
+  local item part dir m num
+  for item in "${CLEAN_EFI_DIRS[@]}"; do
+    part=${item%%:*}; dir=${item#*:}
+    m=$(mktemp -d)
+    mount "$part" "$m"
+    rm -rf "$m/EFI/$dir" "$m/efi/$dir" 2>/dev/null || true
+    find "$m" -mindepth 2 -maxdepth 2 -ipath "*/efi/$dir" -type d -exec rm -rf {} +
+    umount "$m"; rmdir "$m"
+    # Firmware entries that pointed into that folder.
+    while read -r num; do
+      efibootmgr -q -b "$num" -B || true
+    done < <(efibootmgr 2>/dev/null | grep -i "\\\\EFI\\\\$dir\\\\" | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p')
+  done
+}
+
+partition_disk() {
+  release_disk
+  case $MODE in
+    erase)
+      wipefs -af "$DISK"
+      sgdisk --zap-all "$DISK"
+      parted -s "$DISK" mklabel gpt
+      settle "$DISK" ;;
+    replace)
+      local p
+      for p in "${REMOVE[@]}"; do
+        wipefs -af "$p" || true
+        parted -s "$DISK" rm "$(partnum "$p")"
+      done
+      settle "$DISK"
+      clean_efi_dirs ;;
+  esac
+  local s e size
+  read -r s e size < <(largest_free "$DISK")
+  [ "$size" -ge $(( MIN_ROOT_GIB * 1024 + ESP_MIB )) ] ||
+    die "Largest free area on $DISK is only $((size / 1024)) GiB (need $MIN_ROOT_GIB+). Shrink Windows in Disk Management first."
+  ESP_PART=$(new_partition NIXBOOT fat32 "$s" "$((s + ESP_MIB))")
+  parted -s "$DISK" set "$(partnum "$ESP_PART")" esp on
+  ROOT_PART=$(new_partition NIXOS btrfs "$((s + ESP_MIB))" "$e")
+  settle "$DISK"
+  [ -b "$ESP_PART" ] && [ -b "$ROOT_PART" ] || die "Could not find the new partitions."
+  keep ESP_PART ROOT_PART
+}
+
+format_and_mount() {
+  mkfs.fat -F 32 -n NIXBOOT "$ESP_PART"
+  local dev=$ROOT_PART
+  if $ENCRYPT; then
+    printf '%s' "$LUKS_PASS" | cryptsetup luksFormat --type luks2 --batch-mode \
+      --label NIXCRYPT --key-file=- "$ROOT_PART"
+    printf '%s' "$LUKS_PASS" | cryptsetup open --allow-discards --key-file=- "$ROOT_PART" "$CRYPT_NAME"
+    dev=/dev/mapper/$CRYPT_NAME
+  fi
+  mkfs.btrfs -f -L NIXOS "$dev"
+  mkdir -p "$MNT"
+  mount "$dev" "$MNT"
+  local sv
+  for sv in @ @home @nix @log; do btrfs subvolume create "$MNT/$sv"; done
+  umount "$MNT"
+  local o=compress=zstd:1,noatime
+  mount -o "subvol=@,$o" "$dev" "$MNT"
+  mkdir -p "$MNT"/{home,nix,var/log,boot}
+  mount -o "subvol=@home,$o" "$dev" "$MNT/home"
+  mount -o "subvol=@nix,$o" "$dev" "$MNT/nix"
+  mount -o "subvol=@log,$o" "$dev" "$MNT/var/log"
+  mount -o umask=0077 "$ESP_PART" "$MNT/boot"
+  ROOT_FS_DEV=$dev
+  keep ROOT_FS_DEV
+}
+
+write_host_files() { # target repo
+  local t=$1 hd="$1/hosts/$PRESET" fs_uuid esp_uuid luks_uuid release
+  fs_uuid=$(blkid -s UUID -o value "$ROOT_FS_DEV")
+  esp_uuid=$(blkid -s UUID -o value "$ESP_PART")
+  release=$(nix --extra-experimental-features "nix-command flakes" eval --raw \
+    "path:$t#nixosConfigurations.$PRESET.config.system.nixos.release" 2>>"$LOG" || nixos-version | cut -d. -f1-2)
+
+  nixos-generate-config --root "$MNT" --no-filesystems --show-hardware-config > "$hd/hardware-configuration.nix"
+
+  {
+    echo "# Written by install.sh on $(date +%F) for $DISK. Disks of this installation."
+    echo "{"
+    local sv mp
+    for sv in "@:/" "@home:/home" "@nix:/nix" "@log:/var/log"; do
+      mp=${sv#*:}
+      echo "  fileSystems.\"$mp\" = {"
+      echo "    device = \"/dev/disk/by-uuid/$fs_uuid\";"
+      echo "    fsType = \"btrfs\";"
+      echo "    options = [ \"subvol=${sv%%:*}\" \"compress=zstd:1\" \"noatime\" ];"
+      [ "$mp" = /var/log ] && echo "    neededForBoot = true;"
+      echo "  };"
+    done
+    echo "  fileSystems.\"/boot\" = {"
+    echo "    device = \"/dev/disk/by-uuid/$esp_uuid\";"
+    echo "    fsType = \"vfat\";"
+    echo "    options = [ \"fmask=0077\" \"dmask=0077\" ];"
+    echo "  };"
+    if $ENCRYPT; then
+      luks_uuid=$(blkid -s UUID -o value "$ROOT_PART")
+      echo
+      echo "  # TPM2 unlock once enrolled (nexo-secureboot tpm); passphrase otherwise."
+      echo "  boot.initrd.luks.devices.$CRYPT_NAME = {"
+      echo "    device = \"/dev/disk/by-uuid/$luks_uuid\";"
+      echo "    allowDiscards = true;"
+      echo "    bypassWorkqueues = true;"
+      echo "    crypttabExtraOpts = [ \"tpm2-device=auto\" ];"
+      echo "  };"
+    fi
+    echo
+    echo "  system.stateVersion = \"$release\";"
+    echo "}"
+  } > "$hd/install.nix"
+}
+
+copy_repo() { # dest
+  mkdir -p "$1"
+  # Everything except build results; keeps .git so the history comes along.
+  tar -C "$REPO" --exclude='./result' --exclude='./result-*' -cf - . | tar -C "$1" -xf -
+}
+
+git_track() { # repo
+  local g=(git -c safe.directory='*' -C "$1")
+  if [ -d "$1/.git" ]; then "${g[@]}" add -A; else
+    "${g[@]}" init -q && "${g[@]}" add -A
+  fi
+}
+
+setup_secureboot() {
+  if [ ! -d /var/lib/sbctl/keys ]; then
+    sbctl create-keys
+  fi
+  if $ENROLL; then
+    sbctl enroll-keys --microsoft --firmware-builtin
+  fi
+  mkdir -p "$MNT/var/lib"
+  cp -a /var/lib/sbctl "$MNT/var/lib/"
+}
+
+set_user_password() {
+  printf '%s:%s\n' "$USER_NAME" "$USER_PASS" | nixos-enter --root "$MNT" -- chpasswd
+}
+
+do_install() {
+  local target="$MNT/etc/nixos"
+  : > "$LOG"; : > "$STATE"
+  title "Installing"
+  step "Partitioning $DISK" partition_disk
+  step "Formatting ($($ENCRYPT && echo 'LUKS2 + ')Btrfs) and mounting" format_and_mount
+  step "Copying the configuration to /etc/nixos" copy_repo "$target"
+  step "Writing hardware-configuration.nix and install.nix" write_host_files "$target"
+  step "Looking for other operating systems" \
+    bash "$REPO/core/tools/nexo-detect-os.sh" --output "$target/hosts/$PRESET/other-systems.json" --own-esp "$ESP_PART"
+  info "$(jq -r 'if length == 0 then "  none found" else .[] | "  • \(.name)" end' "$target/hosts/$PRESET/other-systems.json")"
+  step "Registering files with git" git_track "$target"
+  step "Secure Boot keys" setup_secureboot
+  loud "Building and installing NixOS ($PRESET) — this takes a while" \
+    nixos-install --root "$MNT" --flake "path:$target#$PRESET" --no-root-passwd --no-channel-copy
+  step "Setting the password for $USER_NAME" set_user_password
+  step "Final git registration" git_track "$target"
+
+  local next=("$(gum style --bold --foreground '#a6e3a1' '✔ Installed.')" "")
+  next+=("Remove the USB stick and reboot. Limine is first in the boot order.")
+  if $ENROLL; then
+    next+=("" "Keys are enrolled: turn Secure Boot ON in the UEFI setup.")
+  else
+    next+=("" "Secure Boot, after the first boot:"
+      "  nexo-secureboot firmware   (clear keys = Setup Mode)"
+      "  nexo-secureboot enroll     then turn Secure Boot ON")
+  fi
+  $ENCRYPT && next+=("" "With Secure Boot on, let the TPM unlock the disk:  nexo-secureboot tpm")
+  next+=("" "Rebuild later with:  nexo-rebuild   (or: sudo nixos-rebuild switch --flake /etc/nixos)")
+  box "${next[@]}"
+}
+
+# ── adopt: switch an existing NixOS install over to this config ──────────────
+do_adopt() {
+  choose_preset
+  local target=/etc/nixos backup="" old_hw old_sv
+  [ "$(hostname)" != "$PRESET" ] && warn "This machine is called $(hostname); it will become $PRESET."
+  findmnt -no FSTYPE /boot | grep -q vfat || die "/boot is not the EFI partition (vfat). Limine needs it there."
+  local free_mib
+  free_mib=$(df -m --output=avail /boot | tail -n1 | tr -d ' ')
+  [ "$free_mib" -ge 300 ] || warn "Only ${free_mib} MiB free on /boot."
+
+  old_hw=/etc/nixos/hardware-configuration.nix
+  old_sv=$(grep -rhoE 'system\.stateVersion *= *"[0-9.]+"' /etc/nixos/*.nix 2>/dev/null | head -n1 | grep -oE '[0-9]+\.[0-9]+' || true)
+
+  box "Adopt this machine as $(gum style --bold "$PRESET")" "" \
+    "• /etc/nixos is moved to /etc/nixos.bak-<date> and this repo copied in" \
+    "• hardware-configuration.nix is taken over from the current system" \
+    "• system.stateVersion stays ${old_sv:-as the preset says}" \
+    "• Limine replaces the current boot loader (old firmware entries stay)" \
+    "• Secure Boot keys are created; enroll later with nexo-secureboot enroll" \
+    "• nixos-rebuild boot: the new setup starts after the next reboot"
+  gum confirm "Go ahead?" || die "Cancelled."
+  : > "$LOG"; : > "$STATE"
+
+  if [ "$(readlink -f "$REPO")" != "$(readlink -f "$target")" ]; then
+    if [ -e "$target" ]; then
+      backup="/etc/nixos.bak-$(date +%Y%m%d-%H%M%S)"
+      step "Backing up /etc/nixos to $backup" mv "$target" "$backup"
+      old_hw="$backup/hardware-configuration.nix"
+    fi
+    step "Copying the configuration to /etc/nixos" copy_repo "$target"
+  fi
+  if [ -f "$old_hw" ]; then
+    step "Taking over hardware-configuration.nix" cp "$old_hw" "$target/hosts/$PRESET/hardware-configuration.nix"
+  elif [ ! -f "$target/hosts/$PRESET/hardware-configuration.nix" ]; then
+    step "Generating hardware-configuration.nix" bash -c \
+      "nixos-generate-config --show-hardware-config > '$target/hosts/$PRESET/hardware-configuration.nix'"
+  fi
+  if [ -n "$old_sv" ]; then
+    printf '# Written by install.sh (adopt) on %s.\n{\n  system.stateVersion = "%s";\n}\n' \
+      "$(date +%F)" "$old_sv" > "$target/hosts/$PRESET/install.nix"
+  fi
+  step "Looking for other operating systems" \
+    bash "$REPO/core/tools/nexo-detect-os.sh" --output "$target/hosts/$PRESET/other-systems.json"
+  step "Registering files with git" git_track "$target"
+  loud "Building $PRESET and installing Limine" \
+    nixos-rebuild boot --flake "$target#$PRESET" --install-bootloader
+
+  box "$(gum style --bold --foreground '#a6e3a1' '✔ Done.')" "" \
+    "Reboot: the firmware starts Limine now." \
+    "${backup:+Old config: $backup}" \
+    "Secure Boot:  nexo-secureboot firmware → Setup Mode → nexo-secureboot enroll → Secure Boot ON" \
+    "Then (encrypted disks only):  nexo-secureboot tpm"
+}
+
+# ── main ─────────────────────────────────────────────────────────────────────
+[ -d /sys/firmware/efi ] || { echo "Boot the machine in UEFI mode (not legacy/CSM)." >&2; exit 1; }
+
+is_live() {
+  grep -qi 'VARIANT_ID=.*installer' /etc/os-release 2>/dev/null ||
+    [ "$(findmnt -no FSTYPE /)" = tmpfs ] || [ -d /iso ]
+}
+
+banner
+if is_live; then
+  ACTION=install
+else
+  title "This is an installed system."
+  ACTION=$(gum choose --header "What do you want to do?" \
+    "adopt     Switch this NixOS to the nexo config (keeps disks and data)" \
+    "install   Install onto another disk (from a live USB is safer)") || exit 1
+  ACTION=${ACTION%% *}
+fi
+
+case $ACTION in
+  adopt) do_adopt ;;
+  install)
+    choose_preset
+    choose_disk
+    choose_mode
+    choose_options
+    confirm_plan
+    do_install ;;
+esac

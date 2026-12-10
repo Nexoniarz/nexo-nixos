@@ -1,0 +1,150 @@
+{ config, lib, pkgs, ... }:
+
+# XPrism as the X server for the whole desktop (LightDM's greeter and the Xfce
+# session). The package itself is in ../pkgs/xprism.
+#
+# XPrism's driver ABI is newer than stock Xorg's, so drivers built for stock
+# Xorg don't load. The input drivers are rebuilt against XPrism here, and the
+# iGPU uses modesetting (built into XPrism) instead of xf86-video-amdgpu.
+#
+# If XPrism ever fails to start, LightDM shows a black screen: switch to a TTY
+# with Ctrl+Alt+F3, or pick the previous generation in Limine.
+let
+  igpu = config.nexo.graphics.igpu;
+  igpuVendorId = if igpu.vendor == "amd" then "0x1002" else "0x8086";
+  xprism = pkgs.xprism;
+  forXPrism = drv: drv.override { xorg-server = xprism; };
+  inputDrivers = map forXPrism [ pkgs.xf86-input-libinput pkgs.xf86-input-evdev ];
+
+  # Namespaces beyond the root one: sandboxes, Flatpak apps, etc. Syntax in
+  # XPrism's Xext/namespace/ns.conf.example and doc/Xnamespace.md. Empty for
+  # now; xprism-control-panel and xprismctl work with just the root one.
+  extraNamespaces = "";
+
+  # XPrism's namespaces (X-NAMESPACE, what XPrism Control manages) are only on
+  # when the server starts with -namespace <file>. A client whose cookie isn't
+  # in that file lands in the anonymous, confined namespace, and LightDM
+  # makes a new cookie for every server start, so this wrapper reads it from
+  # the -auth file LightDM passes and writes it in as the root namespace's.
+  # The session gets the same cookie, so the desktop is unconfined. Without
+  # a cookie it starts XPrism without namespaces rather than lock everyone out.
+  xprismStart = pkgs.writeShellScript "xprism-start" ''
+    auth=""
+    display=":0"
+    prev=""
+    config_index=-1
+    args=("$@")
+    for i in "''${!args[@]}"; do
+      arg=''${args[i]}
+      [ "$prev" = "-auth" ] && auth=$arg
+      [ "$prev" = "-config" ] && config_index=$i
+      case $arg in :[0-9]*) display=$arg ;; esac
+      prev=$arg
+    done
+
+    conf=/run/xprism/namespaces-''${display#:}.conf
+    ${pkgs.coreutils}/bin/mkdir -p -m 700 /run/xprism
+    umask 077
+    if [ -n "$auth" ]; then
+      ${pkgs.xauth}/bin/xauth -f "$auth" list 2>/dev/null |
+        ${pkgs.gawk}/bin/awk '$2 == "MIT-MAGIC-COOKIE-1" { print "auth MIT-MAGIC-COOKIE-1 " $3 }' |
+        ${pkgs.coreutils}/bin/sort -u > "$conf"
+    else
+      : > "$conf"
+    fi
+
+    # Resolve the display GPU's bus ID every time LightDM starts the X server.
+    if (( config_index >= 0 )); then
+      bus_id=""
+      pci_device=/sys/bus/pci/devices/${igpu.pciAddress}
+      if [ ! -e "$pci_device" ] || [ "$(<"$pci_device/vendor")" != ${igpuVendorId} ]; then
+        # Address changed (BIOS update, new card)? Take the first ${igpu.vendor} display device.
+        pci_device=""
+        for dev in /sys/bus/pci/devices/*; do
+          if [ "$(<"$dev/vendor")" = ${igpuVendorId} ] && [[ "$(<"$dev/class")" == 0x03* ]]; then
+            pci_device=$dev; break
+          fi
+        done
+      fi
+      if [ -n "$pci_device" ]; then
+        bdf=''${pci_device##*/}
+        printf -v bus_id 'PCI:%d:%d:%d' "$((16#''${bdf:5:2}))" "$((16#''${bdf:8:2}))" "$((16#''${bdf:11:1}))"
+      else
+        echo "xprism-start: ${igpu.vendor} display GPU not found; enable integrated graphics in UEFI" >&2
+        exit 1
+      fi
+      xorg_conf=/run/xprism/xorg-''${display#:}.conf
+      ${pkgs.gnused}/bin/sed "s/@IGPU_BUS_ID@/$bus_id/g" "''${args[config_index]}" > "$xorg_conf" || exit
+      args[config_index]=$xorg_conf
+    fi
+
+    if [ -s "$conf" ]; then
+      printf '%s\n' ${lib.escapeShellArg extraNamespaces} >> "$conf"
+      exec ${xprism}/bin/X -namespace "$conf" "''${args[@]}"
+    fi
+    echo "xprism-start: no session cookie found, starting without namespaces" >&2
+    exec ${xprism}/bin/X "''${args[@]}"
+  '';
+in
+{
+  services.xserver.enable = true;
+
+  services.xserver.displayManager.xserverBin = lib.mkForce "${xprismStart}";
+
+  # Replaces the list NixOS builds (stock Xorg's modules, stock input drivers,
+  # xf86-video-amdgpu) with XPrism's.
+  services.xserver.modules = lib.mkForce ([ xprism ] ++ inputDrivers);
+
+  # Only the display GPU, with modesetting; NVIDIA's own X driver isn't loaded (it
+  # bypasses XPrism's namespace checks). The RTX still renders everything:
+  # Vulkan and CUDA directly, OpenGL through `nvidia-offload` (NVIDIA's
+  # libGLX over XPrism's DRI3 and Present; tested 2026-11-28). AutoAddGPU
+  # off keeps the NVIDIA cards from being added as extra modesetting GPU
+  # screens.
+  services.xserver.drivers = lib.mkForce [
+    {
+      name = "modesetting";
+      display = true;
+      modules = [ ];
+      deviceSection = ''
+        BusID "@IGPU_BUS_ID@"
+      '' + lib.optionalString igpu.variableRefresh ''
+        Option "VariableRefresh" "true"
+      '' + lib.optionalString igpu.legacyModesetting ''
+        Option "Atomic" "false"
+      '';
+    }
+  ];
+  # Still in videoDrivers (hardware/nvidia.nix) for the kernel module,
+  # Vulkan and CUDA; this tells NixOS not to expect an X driver entry for it.
+  services.xserver.externallyConfiguredDrivers =
+    lib.optional config.nexo.graphics.nvidia.enable "nvidia";
+  services.xserver.serverFlagsSection = ''
+    Option "AutoAddGPU" "false"
+  '';
+
+  # `Xorg` and `X` in PATH are XPrism's, not stock Xorg's.
+  services.xserver.excludePackages = [ pkgs.xorg-server pkgs.xterm ];
+
+  environment.systemPackages = with pkgs; [
+    xprism              # Xorg, Xvfb, xns-listen, xprism-permission-agent
+    pkgs.xprism-control # xprism-control-panel (window) and xprismctl
+    pkgs.wx11           # Wayland apps as X11 windows
+
+    # X11 utilities
+    xdotool
+    xclip
+    xsel
+    wmctrl
+    xev
+    xprop
+    xwininfo
+    xkill
+    xrandr
+    xinput
+    xset
+    xmodmap
+    xdpyinfo
+    xhost
+  ];
+}
