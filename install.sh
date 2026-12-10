@@ -16,10 +16,11 @@ set -euo pipefail
 
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-LOG=/tmp/nexo-install.log
-STATE=/tmp/nexo-install.state
-ACCOUNTS=/tmp/nexo-install.accounts.json
-PASSWORDS=/tmp/nexo-install.passwords   # user:password lines, root-only, shredded after use   # variables steps hand back (they run in subshells)
+T=${NEXO_TMP:-/tmp}
+LOG=$T/nexo-install.log
+STATE=$T/nexo-install.state             # variables steps hand back (they run in subshells)
+ACCOUNTS=$T/nexo-install.accounts.json
+PASSWORDS=$T/nexo-install.passwords     # user:password lines, root-only, shredded after use
 MNT=/mnt
 ESP_MIB=2048             # Limine keeps kernels + initrds on the ESP
 MIN_ROOT_GIB=40
@@ -54,6 +55,17 @@ if $missing; then
     nixpkgs#efibootmgr nixpkgs#util-linux nixpkgs#ntfs3g \
     --command bash "$0" "$@"
 fi
+
+# Always have a log, and never stop silently: anything that trips `set -e`
+# says where it happened, on screen and in the log.
+echo "── $(date '+%F %T') nexo install started" >> "$LOG"
+set -E
+on_error() { # exit-code line command
+  local msg="installer stopped at line $2: $3 (exit $1)"
+  echo "$msg" >> "$LOG"
+  printf '\n\033[31m✘ %s\033[0m\n  log: %s\n' "$msg" "$LOG" >&2
+}
+trap 'on_error $? $LINENO "$BASH_COMMAND"' ERR
 
 # Never leave typed passwords lying around in /tmp.
 trap 'shred -u "$PASSWORDS" 2>/dev/null || rm -f "$PASSWORDS"' EXIT
@@ -95,7 +107,7 @@ keep() { declare -p "$@" | sed "s/^declare /declare -g /" >> "$STATE"; }
 step() { # description command...
   local desc=$1 pid rc=0; shift
   echo "── $desc: $*" >> "$LOG"
-  ( set -euo pipefail; "$@" ) >>"$LOG" 2>&1 </dev/null &
+  ( trap - ERR; set -euo pipefail; "$@" ) >>"$LOG" 2>&1 </dev/null &
   pid=$!
   gum spin --title "$desc..." -- bash -c "while kill -0 $pid 2>/dev/null; do sleep 0.2; done" || true
   wait "$pid" || rc=$?
@@ -116,9 +128,9 @@ gib() { awk -v b="$1" 'BEGIN { printf "%.1f GiB", b / 1073741824 }'; }
 ask_password() { # prompt -> stdout (asks twice)
   local a b
   while true; do
-    a=$(gum input --password --header "$1" --placeholder "password") || exit 1
+    a=$(gum input --password --header "$1" --placeholder "password") || return 1
     [ -n "$a" ] || { warn "Empty — try again." >&2; continue; }
-    b=$(gum input --password --header "Repeat it" --placeholder "password") || exit 1
+    b=$(gum input --password --header "Repeat it" --placeholder "password") || return 1
     [ "$a" = "$b" ] && { printf '%s' "$a"; return; }
     warn "They don't match — try again." >&2
   done
@@ -133,7 +145,7 @@ plan_total() { # nix build args... -> how many paths will be fetched or built
 }
 
 fun_build() { # title command...  — runs the command in the background, shows the fun screen
-  local title=$1 blog=/tmp/nexo-build.log done=/tmp/nexo-build.done pid rc
+  local title=$1 blog=$T/nexo-build.log done=$T/nexo-build.done pid rc
   shift
   rm -f "$blog" "$done"
   echo "── $title: $*" >> "$LOG"
@@ -179,22 +191,64 @@ preset_desc() { # first comment line of hosts/<h>/default.nix
   sed -n '1s/^# *//p' "$REPO/hosts/$1/default.nix"
 }
 
+# ── wizard ───────────────────────────────────────────────────────────────────
+# Every step returns 0 to go on and 1 to go back (← Back or Esc). Choices
+# are kept, so going back and forth never loses anything. Each step ends
+# with an explicit `return 0`: a stray false test as the last command would
+# otherwise end the whole installer under `set -e`.
+BACK="← Back"
+STEP_NAMES=(Machine Disk "Disk usage" Encryption Accounts "Secure Boot")
+
+clear_step() { # step-index title
+  clear
+  local i bar=""
+  for i in "${!STEP_NAMES[@]}"; do
+    if [ "$i" = "$1" ]; then
+      bar+="$(gum style --foreground '#1e1e2e' --background '#89b4fa' --bold " ${STEP_NAMES[i]} ")"
+    elif [ "$i" -lt "$1" ]; then
+      bar+="$(gum style --foreground '#a6e3a1' " ✔ ${STEP_NAMES[i]} ")"
+    else
+      bar+="$(gum style --foreground '#585b70' " ${STEP_NAMES[i]} ")"
+    fi
+  done
+  echo
+  echo "  $bar"
+  title "$2"
+  info "Esc or '$BACK' returns to the previous step."
+  return 0
+}
+
+run_steps() { # step functions... — returns 1 when backing out of the first one
+  local steps=("$@") i=0
+  while [ "$i" -lt ${#steps[@]} ]; do
+    if "${steps[i]}"; then
+      i=$((i + 1))
+    elif [ "$i" -eq 0 ]; then
+      return 1
+    else
+      i=$((i - 1))
+    fi
+  done
+  return 0
+}
+
 choose_preset() {
-  local suggested presets=() labels=() h choice
+  local suggested labels=() h choice current=""
   suggested=$(suggest_preset || true)
   for h in "$REPO"/hosts/*/default.nix; do
     h=$(basename "$(dirname "$h")")
-    presets+=("$h")
-    if [ "$h" = "$suggested" ]; then
-      labels=("$h  ·  $(preset_desc "$h")  ← this hardware" "${labels[@]}")
-    else
-      labels+=("$h  ·  $(preset_desc "$h")")
-    fi
+    local label
+    label="$h  ·  $(preset_desc "$h")"
+    [ "$h" = "$suggested" ] && label+="  ← this hardware"
+    [ "$h" = "${PRESET:-$suggested}" ] && current=$label
+    if [ "$h" = "$suggested" ]; then labels=("$label" "${labels[@]}"); else labels+=("$label"); fi
   done
-  title "Which machine is this?"
+  clear_step 0 "Which machine is this?"
   [ -n "$suggested" ] && info "Detected: $suggested"
-  choice=$(gum choose --header "Preset" "${labels[@]}") || exit 1
+  choice=$(gum choose --header "Preset" ${current:+--selected "$current"} "${labels[@]}" "✘ Quit") || return 1
+  [ "$choice" = "✘ Quit" ] && return 1
   PRESET=${choice%%  ·*}
+  return 0
 }
 
 # ── disks ────────────────────────────────────────────────────────────────────
@@ -285,7 +339,7 @@ disk_summary() { # disk -> short "Windows + Fedora" text
 }
 
 largest_free() { # disk -> "startMiB endMiB sizeMiB" of the biggest free gap
-  parted -m -s "$1" unit MiB print free 2>/dev/null | awk -F: '
+  { parted -m -s "$1" unit MiB print free 2>/dev/null || true; } | awk -F: '
     $5 == "free;" || $5 == "free" {
       s = $2; e = $3; sub(/MiB/, "", s); sub(/MiB/, "", e)
       s = int(s) + 1; e = int(e) - 1
@@ -294,27 +348,35 @@ largest_free() { # disk -> "startMiB endMiB sizeMiB" of the biggest free gap
     END { if (best > 0) print bs, be, best; else print "0 0 0" }'
 }
 
+declare -A SCANNED=()
 choose_disk() {
-  local live d entries=() model size choice
+  local live d entries=() model size choice current=""
   live=$(live_disk || true)
   while read -r d; do
     [ "$d" = "$live" ] && continue
-    scan_disk "$d"
+    if [ -z "${SCANNED[$d]:-}" ]; then
+      gum spin --title "Looking at $d..." -- sleep 0.1
+      scan_disk "$d"
+      SCANNED[$d]=1
+    fi
     size=$(lsblk -dnbo SIZE "$d"); model=$(lsblk -dno MODEL "$d" | sed 's/ *$//')
-    entries+=("$(printf '%-14s %10s  %-28s %s' "$d" "$(gib "$size")" "${model:0:28}" "$(disk_summary "$d")")")
+    local entry
+    entry="$(printf '%-14s %10s  %-28s %s' "$d" "$(gib "$size")" "${model:0:28}" "$(disk_summary "$d")")"
+    entries+=("$entry")
+    [ "$d" = "${DISK:-}" ] && current=$entry
   done < <(lsblk -dnpo NAME,TYPE | awk '$2 == "disk" && $1 !~ /zram|loop|sr[0-9]/ { print $1 }')
   [ ${#entries[@]} -gt 0 ] || die "No disks found."
-  title "Install on which disk?"
-  choice=$(gum choose --header "Disk" "${entries[@]}") || exit 1
+  clear_step 1 "Install on which disk?"
+  choice=$(gum choose --header "Disk" ${current:+--selected "$current"} "${entries[@]}" "$BACK") || return 1
+  [ "$choice" = "$BACK" ] && return 1
   DISK=${choice%% *}
-  local p
-  box "$(echo "$DISK — current layout"; for p in $(parts "$DISK"); do echo "  ${PART_DESC[$p]:-$p}"; done)"
+  return 0
 }
 
 # ── installation plan ────────────────────────────────────────────────────────
 MODE="" REMOVE=() CLEAN_EFI_DIRS=()
 choose_mode() {
-  local free opts=() choice p linux=() keep_windows=false
+  local free opts=() choice p linux=() keep_windows=false current=""
   read -r _ _ free < <(largest_free "$DISK")
   for p in $(parts "$DISK"); do
     case ${PART_KIND[$p]:-} in
@@ -333,25 +395,31 @@ choose_mode() {
       opts+=("replace   Replace partitions I choose, keep the rest")
     fi
   fi
-  title "How should the disk be used?"
-  $keep_windows && info "Windows is on this disk. 'erase' would delete it."
-  choice=$(gum choose --header "Mode" "${opts[@]}") || exit 1
-  MODE=${choice%% *}
+  for p in "${opts[@]}"; do [ "${p%% *}" = "$MODE" ] && current=$p; done
 
-  if [ "$MODE" = replace ]; then
+  while true; do
+    clear_step 2 "How should $DISK be used?"
+    box "$(echo "$DISK — current layout"; for p in $(parts "$DISK"); do echo "  ${PART_DESC[$p]:-$p}"; done)"
+    if $keep_windows; then info "Windows is on this disk. 'erase' would delete it."; fi
+    choice=$(gum choose --header "Mode" ${current:+--selected "$current"} "${opts[@]}" "$BACK") || return 1
+    [ "$choice" = "$BACK" ] && return 1
+    MODE=${choice%% *}
+    REMOVE=() CLEAN_EFI_DIRS=()
+    [ "$MODE" = replace ] || return 0
+
     local items=() sel=() picked
     for p in $(parts "$DISK"); do
       case ${PART_KIND[$p]:-} in
         windows|esp-windows) continue ;;   # never offered
       esac
       items+=("${PART_DESC[$p]}")
-      [ "${PART_KIND[$p]}" = linux ] && sel+=("${PART_DESC[$p]}")
+      if [ "${PART_KIND[$p]:-}" = linux ]; then sel+=("${PART_DESC[$p]}"); fi
     done
     title "Which partitions should go?"
-    info "Windows partitions and its EFI partition are not listed and stay untouched. Space to select, Enter to confirm."
+    info "Windows and its EFI partition are not listed and stay untouched. Space selects, Enter confirms, Esc goes back."
     picked=$(gum choose --no-limit --header "Delete" \
-      --selected "$(IFS=,; echo "${sel[*]}")" "${items[@]}") || exit 1
-    [ -n "$picked" ] || die "Nothing selected."
+      --selected "$(IFS=,; echo "${sel[*]:-}")" "${items[@]}") || continue
+    if [ -z "$picked" ]; then warn "Nothing selected."; sleep 1; continue; fi
     while read -r p; do REMOVE+=("${p%% *}"); done <<<"$picked"
 
     # Old boot loaders of the removed Linux on the shared Windows ESP.
@@ -371,73 +439,134 @@ choose_mode() {
         title "Old boot loaders on the Windows EFI partition"
         info "Delete the ones of the Linux you're replacing (their firmware boot entries go too)."
         picked=$(gum choose --no-limit --header "Delete from $p" \
-          --selected "$(IFS=,; echo "${dirs[*]}")" "${dirs[@]}") || true
-        [ -n "$picked" ] && while read -r d; do CLEAN_EFI_DIRS+=("$d"); done <<<"$picked"
+          --selected "$(IFS=,; echo "${dirs[*]}")" "${dirs[@]}") || picked=""
+        if [ -n "$picked" ]; then
+          while read -r d; do CLEAN_EFI_DIRS+=("$d"); done <<<"$picked"
+        fi
       fi
     done
-  fi
+    return 0
+  done
 }
 
-choose_options() {
-  title "Encryption"
-  if gum confirm "Encrypt the system with LUKS2? (TPM2 unlock can be added after Secure Boot is on)"; then
-    ENCRYPT=true
-    LUKS_PASS=$(ask_password "Disk encryption passphrase (keep it — it's the fallback when the TPM says no)")
-  else
-    ENCRYPT=false
-  fi
+choose_encryption() {
+  local yes="Yes  LUKS2 — TPM2 unlock can be added once Secure Boot is on" no="No" choice current=""
+  case ${ENCRYPT:-} in true) current=$yes ;; false) current=$no ;; esac
+  while true; do
+    clear_step 3 "Encrypt the system?"
+    choice=$(gum choose --header "Encryption" ${current:+--selected "$current"} "$yes" "$no" "$BACK") || return 1
+    case $choice in
+      "$BACK") return 1 ;;
+      "$no") ENCRYPT=false; LUKS_PASS=""; return 0 ;;
+      *)
+        if [ "${ENCRYPT:-}" = true ] && [ -n "${LUKS_PASS:-}" ] &&
+           gum confirm "Keep the passphrase you already typed?"; then
+          return 0
+        fi
+        if LUKS_PASS=$(ask_password "Disk encryption passphrase (keep it — it's the fallback when the TPM says no)"); then
+          ENCRYPT=true
+          return 0
+        fi ;;   # Esc in the password prompt: ask again
+    esac
+  done
+}
 
-  title "Accounts"
-  rm -f "$ACCOUNTS" "$PASSWORDS"
-  [ -f "$REPO/hosts/$PRESET/accounts.json" ] && cp "$REPO/hosts/$PRESET/accounts.json" "$ACCOUNTS"
+choose_accounts() {
+  clear_step 4 "Accounts"
+  if [ ! -f "$ACCOUNTS" ] && [ -f "$REPO/hosts/$PRESET/accounts.json" ]; then
+    cp "$REPO/hosts/$PRESET/accounts.json" "$ACCOUNTS"
+  fi
+  local rc=0
   NEXO_FLAKE="$REPO" bash "$REPO/core/tools/nexo-accounts.sh" \
-    --file "$ACCOUNTS" --passwords "$PASSWORDS" --host "$PRESET" || die "Accounts were not set."
-  [ -s "$PASSWORDS" ] || die "No passwords were set."
-  ok "Accounts: $(jq -r '.users | keys | join(", ")' "$ACCOUNTS")"
-
-  title "Secure Boot"
-  local sb
-  sb=$(sbctl status --json 2>/dev/null || echo '{}')
-  SB_SETUP=$(jq -r '.setup_mode // false' <<<"$sb")
-  SB_ON=$(jq -r '.secure_boot // false' <<<"$sb")
-  ENROLL=false
-  if [ "$SB_SETUP" = true ]; then
-    info "The firmware is in Setup Mode."
-    if gum confirm "Create this machine's keys and enroll them now (with Microsoft's, so Windows and GPU firmware keep working)?"; then
-      ENROLL=true
-    fi
-  else
-    info "Keys for this machine will be created and Limine signed with them."
-    info "To enforce them later: put the firmware in Setup Mode and run 'nexo-secureboot enroll'."
-    [ "$SB_ON" = true ] && warn "Secure Boot is ON right now with other keys: the new system won't boot until you enroll its keys or turn Secure Boot off."
-  fi
+    --file "$ACCOUNTS" --passwords "$PASSWORDS" --host "$PRESET" || rc=$?
+  [ "$rc" = 0 ] || return 1          # 10 = ← Back; anything else: back too
+  [ -s "$PASSWORDS" ] || return 1
+  return 0
 }
 
-confirm_plan() {
+choose_secureboot() {
+  local sb now="Enroll now — create this machine's keys and enroll them (with Microsoft's)"
+  local later="Later — sign with our keys now, enroll with 'nexo-secureboot enroll'" choice current
+  sb=$(sbctl status --json 2>/dev/null || true)
+  [ -n "$sb" ] || sb='{}'
+  SB_SETUP=$(jq -r '.setup_mode // false' <<<"$sb" 2>/dev/null || echo false)
+  SB_ON=$(jq -r '.secure_boot // false' <<<"$sb" 2>/dev/null || echo false)
+  clear_step 5 "Secure Boot"
+  if [ "$SB_SETUP" = true ]; then
+    info "The firmware is in Setup Mode, so keys can be enrolled right now."
+    current=$($ENROLL && echo "$now" || echo "$later")
+    choice=$(gum choose --header "Secure Boot keys" --selected "$current" "$now" "$later" "$BACK") || return 1
+    case $choice in
+      "$BACK") return 1 ;;
+      "$now") ENROLL=true ;;
+      *) ENROLL=false ;;
+    esac
+  else
+    ENROLL=false
+    info "Keys for this machine will be created and Limine signed with them."
+    info "To enforce them later: firmware → Setup Mode, then run 'nexo-secureboot enroll'."
+    if [ "$SB_ON" = true ]; then
+      warn "Secure Boot is ON right now with other keys: the new system won't boot until you enroll its keys or turn Secure Boot off."
+    fi
+    choice=$(gum choose --header "Secure Boot" "OK" "$BACK") || return 1
+    [ "$choice" = "$BACK" ] && return 1
+  fi
+  return 0
+}
+
+plan_box() {
   local lines=() p
   lines+=("$(gum style --bold --foreground '#89b4fa' 'Ready to install')" "")
-  lines+=("Preset      $PRESET")
+  lines+=("Machine     $PRESET")
   lines+=("Disk        $DISK  ($(gib "$(lsblk -dnbo SIZE "$DISK")"))")
   case $MODE in
-    erase) lines+=("Mode        $(gum style --foreground '#f38ba8' 'ERASE EVERYTHING on the disk')") ;;
-    free) lines+=("Mode        use free space, nothing deleted") ;;
+    erase) lines+=("Disk usage  $(gum style --foreground '#f38ba8' 'ERASE EVERYTHING on the disk')") ;;
+    free) lines+=("Disk usage  use free space, nothing deleted") ;;
     replace)
-      lines+=("Mode        replace — delete:")
-      for p in "${REMOVE[@]}"; do lines+=("              $(gum style --foreground '#f38ba8' "${PART_DESC[$p]}")"); done
+      lines+=("Disk usage  replace — delete:")
+      for p in "${REMOVE[@]}"; do lines+=("              $(gum style --foreground '#f38ba8' "${PART_DESC[$p]:-$p}")"); done
       for p in "${CLEAN_EFI_DIRS[@]}"; do lines+=("              $(gum style --foreground '#f9e2af' "EFI/${p#*:} on ${p%%:*}")"); done ;;
   esac
   lines+=("Layout      ${ESP_MIB} MiB EFI (Limine) + Btrfs @ @home @nix @log, zram swap")
   lines+=("Encryption  $($ENCRYPT && echo 'LUKS2 (argon2id)' || echo 'none')")
-  lines+=("Accounts    $(jq -r '[.users | to_entries[] | .key + (if .value.admin then " (admin)" else "" end)] | join(", ")' "$ACCOUNTS")")
+  lines+=("Accounts    $(jq -r '.main as $m | [.users | to_entries[] | .key + (if .key == $m then " (main)" elif .value.admin then " (admin)" else "" end)] | join(", ")' "$ACCOUNTS")")
   lines+=("SecureBoot  own keys$($ENROLL && echo ', enrolled now' || echo ', enroll later')")
   box "${lines[@]}"
-  if [ "$MODE" = erase ]; then
-    local typed
-    typed=$(gum input --header "Type ERASE to wipe $DISK" --placeholder ERASE) || exit 1
-    [ "$typed" = ERASE ] || die "Cancelled."
-  else
-    gum confirm --default=false "Write the changes to $DISK?" || die "Cancelled."
-  fi
+}
+
+# The summary is a hub: install, or jump to any setting and come back here.
+review() {
+  local choice typed
+  while true; do
+    clear
+    plan_box
+    choice=$(gum choose --header "Install, or change something" \
+      "✔ Install now" \
+      "  Change machine ($PRESET)" \
+      "  Change disk ($DISK)" \
+      "  Change disk usage ($MODE)" \
+      "  Change encryption" \
+      "  Change accounts" \
+      "  Change Secure Boot" \
+      "✘ Quit") || continue
+    case $choice in
+      "✔ Install now")
+        if [ "$MODE" = erase ]; then
+          typed=$(gum input --header "Type ERASE to wipe $DISK (Esc goes back)" --placeholder ERASE) || continue
+          [ "$typed" = ERASE ] || { warn "Not wiped — you typed '$typed'."; sleep 1.5; continue; }
+        else
+          gum confirm --default=false "Write the changes to $DISK?" || continue
+        fi
+        return 0 ;;
+      *"Change machine"*) run_steps choose_preset || true ;;
+      *"Change disk usage"*) run_steps choose_mode || true ;;
+      *"Change disk "*) run_steps choose_disk choose_mode || true ;;
+      *"Change encryption"*) run_steps choose_encryption || true ;;
+      *"Change accounts"*) run_steps choose_accounts || true ;;
+      *"Change Secure Boot"*) run_steps choose_secureboot || true ;;
+      "✘ Quit") gum confirm --default=false "Quit without installing?" && exit 0 ;;
+    esac
+  done
 }
 
 # ── disk work ────────────────────────────────────────────────────────────────
@@ -623,7 +752,7 @@ set_passwords() {
 
 do_install() {
   local target="$MNT/etc/nixos"
-  : > "$LOG"; : > "$STATE"
+  echo "── $(date '+%F %T') installing $PRESET on $DISK ($MODE)" >> "$LOG"; : > "$STATE"
   title "Installing"
   step "Partitioning $DISK" partition_disk
   step "Formatting ($($ENCRYPT && echo 'LUKS2 + ')Btrfs) and mounting" format_and_mount
@@ -734,10 +863,11 @@ fi
 case $ACTION in
   adopt) do_adopt ;;
   install)
-    choose_preset
-    choose_disk
-    choose_mode
-    choose_options
-    confirm_plan
+    rm -f "$ACCOUNTS" "$PASSWORDS"
+    PRESET="" DISK="" ENCRYPT="" LUKS_PASS="" ENROLL=false
+    until run_steps choose_preset choose_disk choose_mode choose_encryption choose_accounts choose_secureboot; do
+      gum confirm --default=false "Quit the installer?" && exit 0
+    done
+    review
     do_install ;;
 esac

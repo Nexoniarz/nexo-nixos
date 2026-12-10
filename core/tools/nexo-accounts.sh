@@ -65,6 +65,11 @@ LOGFILE=/tmp/nexo-accounts.log
 log() { echo "$(date +%T) $*" >> "$LOGFILE" 2>/dev/null || true; }
 log "start installer=$installer file=$file host=$host"
 removed=()
+if $installer && [ -s "$pwfile" ]; then
+  while IFS=: read -r u pw; do
+    [ -n "$u" ] && PASSWORDS[$u]=$pw
+  done < "$pwfile"
+fi
 
 # Optional groups people can be put in, with what they're for.
 GROUP_CHOICES=(
@@ -176,7 +181,9 @@ edit_user() { # user
   while true; do
     clear_screen
     gum style --border rounded --border-foreground "#585b70" --padding "0 2" "$(summary "$u")"
-    local items=("Full name" "Administrator: $(jget ".users[\"$u\"].admin // false")"
+    local items=()
+    $installer && items+=("Username: $u")
+    items+=("Full name" "Administrator: $(jget ".users[\"$u\"].admin // false")"
       "Shell: $(jget ".users[\"$u\"].shell // \"zsh\"")" "Apps: $(jget ".users[\"$u\"].apps // \"basic\"")"
       "Groups" "Password${PASSWORDS[$u]+ (new one pending)}")
     if [ "$u" != "$PRIMARY" ]; then
@@ -186,6 +193,20 @@ edit_user() { # user
     items+=("← Back")
     c=$(gum choose --header "Edit $u" "${items[@]}") || return 0
     case $c in
+      Username:*)
+        while true; do
+          v=$(gum input --header "New username for $u" --value "$u") || { v=""; break; }
+          [ -z "$v" ] || [ "$v" = "$u" ] && { v=""; break; }
+          valid_name "$v" && break
+        done
+        if [ -n "$v" ]; then
+          jset --arg o "$u" --arg n "$v" '.users[$n] = .users[$o] | del(.users[$o])
+            | if .main == $o then .main = $n else . end
+            | if .autologin == $o then .autologin = $n else . end'
+          if [ -n "${PASSWORDS[$u]:-}" ]; then PASSWORDS[$v]=${PASSWORDS[$u]}; unset "PASSWORDS[$u]"; fi
+          [ "$u" = "$PRIMARY" ] && PRIMARY=$v
+          u=$v
+        fi ;;
       "Full name")
         v=$(gum input --header "Full name" --value "$(jget ".users[\"$u\"].description // \"\"")") || continue
         jset --arg u "$u" --arg v "$v" '.users[$u].description = $v' ;;
@@ -311,18 +332,26 @@ apply() {
 }
 
 # ── main menu ────────────────────────────────────────────────────────────────
+save_installer_state() { # keep edits and typed passwords for when we come back
+  write_file
+  local u
+  ( umask 077
+    for u in "${!PASSWORDS[@]}"; do printf '%s:%s\n' "$u" "${PASSWORDS[$u]}"; done > "$pwfile" )
+}
+go_back() { save_installer_state; log "back"; exit 10; }
+
 choose_main_account() { # installer, fresh: pick the main username + full name
   local name desc old=$PRIMARY
   clear_screen
   info "The main account is the admin: it gets all the apps and SSH between your machines."
   while true; do
-    name=$(gum input --header "Main account username" --value "$old" --placeholder "$old") || exit 1
+    name=$(gum input --header "Main account username (Esc goes back)" --value "$old" --placeholder "$old") || exit 10
     name=${name:-$old}
     [ "$name" = "$old" ] && break
     valid_name "$name" && break
   done
   desc=$(gum input --header "Full name (shown on the login screen)" \
-    --value "$( [ "$name" = "$old" ] && jget ".users[\"$old\"].description" || echo "${name^}")") || exit 1
+    --value "$( [ "$name" = "$old" ] && jget ".users[\"$old\"].description" || echo "${name^}")") || exit 10
   jset --arg o "$old" --arg n "$name" --arg d "${desc:-${name^}}" \
     '.users[$n] = (.users[$o] + {description: $d}) | if $o != $n then del(.users[$o]) else . end | .main = $n'
   PRIMARY=$name
@@ -332,7 +361,7 @@ if $installer; then
   $fresh && choose_main_account
   if [ -z "${PASSWORDS[$PRIMARY]:-}" ]; then
     clear_screen
-    PASSWORDS[$PRIMARY]=$(ask_password "Password for $PRIMARY (the main account)") || exit 1
+    PASSWORDS[$PRIMARY]=$(ask_password "Password for $PRIMARY (the main account)") || go_back
   fi
 fi
 while true; do
@@ -347,13 +376,15 @@ while true; do
     [ -n "$u" ] && menu+=("  $(summary "$u")")
   done < <(users)
   menu+=("＋ Add account" "⏻ Autologin: $(jget '.autologin // "off"')")
-  if $installer; then menu+=("✔ Continue"); else menu+=("✔ Apply (rebuild)" "✘ Quit without changes"); fi
-  choice=$(gum choose --header "Choose an account to edit, or an action" "${menu[@]}") || choice="✘ Quit"
+  if $installer; then menu+=("✔ Continue" "← Back"); else menu+=("✔ Apply (rebuild)" "✘ Quit without changes"); fi
+  choice=$(gum choose --header "Choose an account to edit, or an action" "${menu[@]}") ||
+    { if $installer; then choice="← Back"; else choice="✘ Quit"; fi; }
   log "menu: ${choice:0:40}"
   case $choice in
     "＋ Add account") add_user ;;
     "⏻ Autologin"*) set_autologin ;;
     "✔ "*) apply && break ;;
+    "← Back") go_back ;;
     "✘ "*)
       if $installer; then continue; fi
       if [ "$json" = "$original" ] && [ ${#PASSWORDS[@]} = 0 ] ||

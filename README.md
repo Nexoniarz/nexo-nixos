@@ -57,6 +57,9 @@ git clone https://github.com/Nexoniarz/nexo-nixos && cd nexo-nixos
 sudo ./install.sh
 ```
 
+Every screen has **← Back** (Esc works too), and your choices are kept. The last screen is a
+summary where you can **change any setting** before anything is written to disk.
+
 1. **Preset**: detected from the hardware (DMI/PCI IDs); you confirm it.
 2. **Disk**: every disk is listed with what's on it (Windows, Linux distros by name).
 3. **Mode**:
