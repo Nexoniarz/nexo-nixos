@@ -56,13 +56,17 @@ else
 fi
 original=$json
 declare -A PASSWORDS=()   # pending passwords, set after the rebuild
+STATUS=""                 # message shown above the menu until the next action
+LOGFILE=/tmp/nexo-accounts.log
+log() { echo "$(date +%T) $*" >> "$LOGFILE" 2>/dev/null || true; }
+log "start installer=$installer file=$file host=$host"
 removed=()
 
 # Optional groups people can be put in, with what they're for.
 GROUP_CHOICES=(
   "libvirtd   virtual machines (virt-manager)"
   "i2c        monitor brightness over DDC (ddcutil)"
-  "plugdev    USB gadgets: SDR, Kinect, ..."
+  "plugdev    USB gadgets: SDR / Kinect / ..."
   "fuse       FUSE mounts (gocryptfs vault)"
   "dialout    serial ports, microcontrollers"
   "scanner    scanners"
@@ -88,6 +92,9 @@ summary() { # user -> one line
       + (if $u == $p then "  (main)" else "" end)
       + (if $u == $auto then "  (autologin)" else "" end)' <<<"$json" |
     awk -F'\t' '{ printf "%-14s %-18s %s", $1, $2, $3 }'
+  if $installer; then
+    if [ -n "${PASSWORDS[$1]:-}" ]; then printf '  🔑'; else printf '  ⚠ no password'; fi
+  fi
 }
 
 ask_password() { # prompt -> stdout
@@ -116,11 +123,12 @@ valid_name() {
 pick_shell() { # current -> stdout
   gum choose --header "Login shell" --selected "$1" zsh bash fish
 }
-pick_apps() {
+pick_apps() { # current -> stdout ("all" or "basic")
+  # No commas in labels: gum's --selected splits on them.
+  local all="all     everything nexoniarz has: Blender / GIMP / dev tools / games"
+  local basic="basic   only the system-wide apps: browser / office / media"
   local c
-  c=$(gum choose --header "Apps" --selected "$( [ "$1" = all ] && echo "all     everything nexoniarz has (Blender, GIMP, dev tools, games...)" || echo "basic   only the system-wide apps (browser, office, media...)")" \
-    "all     everything nexoniarz has (Blender, GIMP, dev tools, games...)" \
-    "basic   only the system-wide apps (browser, office, media...)") || return 1
+  c=$(gum choose --header "Apps" --selected "$( [ "$1" = all ] && echo "$all" || echo "$basic")" "$all" "$basic") || return 1
   echo "${c%% *}"
 }
 pick_groups() { # user -> JSON array
@@ -241,19 +249,28 @@ write_file() {
 }
 
 apply() {
-  local miss
+  local miss u pw
   miss=$(missing_passwords)
   if [ -n "$miss" ]; then
-    err "Set a password first for: $(echo "$miss" | tr '\n' ' ')"
-    sleep 2
-    return 1
+    log "apply: missing passwords for: $(echo "$miss" | tr '\n' ' ')"
+    if $installer; then
+      for u in $miss; do
+        pw=$(ask_password "$u has no password yet — set one") || { STATUS="Not finished: $u still needs a password."; return 1; }
+        PASSWORDS[$u]=$pw
+      done
+    else
+      STATUS="New accounts need a password first: $(echo "$miss" | tr '\n' ' ')(edit them → Password)"
+      return 1
+    fi
   fi
-  write_file
+  write_file || { STATUS="Could not write $file"; log "apply: write failed"; return 1; }
 
   if $installer; then
     local u
     umask 077
-    for u in "${!PASSWORDS[@]}"; do printf '%s:%s\n' "$u" "${PASSWORDS[$u]}"; done > "$pwfile"
+    for u in "${!PASSWORDS[@]}"; do printf '%s:%s\n' "$u" "${PASSWORDS[$u]}"; done > "$pwfile" ||
+      { STATUS="Could not write $pwfile"; log "apply: pwfile write failed"; return 1; }
+    log "apply: ok, accounts: $(jget '.users | keys | join(" ")')"
     return 0
   fi
 
@@ -287,8 +304,11 @@ if $installer && [ -z "${PASSWORDS[$PRIMARY]:-}" ]; then
 fi
 while true; do
   clear_screen
-  $installer && info "Add the accounts for this machine. Every account needs a password."
-  [ "$json" != "$original" ] || [ ${#PASSWORDS[@]} -gt 0 ] && info "Unsaved changes."
+  $installer && info "Add or edit accounts, then choose ✔ Continue to go on with the install."
+  if ! $installer && { [ "$json" != "$original" ] || [ ${#PASSWORDS[@]} -gt 0 ]; }; then
+    info "Changes not applied yet — choose ✔ Apply."
+  fi
+  if [ -n "$STATUS" ]; then err "$STATUS"; STATUS=""; fi
   menu=()
   while read -r u; do
     [ -n "$u" ] && menu+=("  $(summary "$u")")
@@ -296,6 +316,7 @@ while true; do
   menu+=("＋ Add account" "⏻ Autologin: $(jget '.autologin // "off"')")
   if $installer; then menu+=("✔ Continue"); else menu+=("✔ Apply (rebuild)" "✘ Quit without changes"); fi
   choice=$(gum choose --header "Choose an account to edit, or an action" "${menu[@]}") || choice="✘ Quit"
+  log "menu: ${choice:0:40}"
   case $choice in
     "＋ Add account") add_user ;;
     "⏻ Autologin"*) set_autologin ;;

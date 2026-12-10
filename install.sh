@@ -358,6 +358,7 @@ choose_options() {
   NEXO_FLAKE="$REPO" bash "$REPO/core/tools/nexo-accounts.sh" \
     --file "$ACCOUNTS" --passwords "$PASSWORDS" --host "$PRESET" || die "Accounts were not set."
   [ -s "$PASSWORDS" ] || die "No passwords were set."
+  ok "Accounts: $(jq -r '.users | keys | join(", ")' "$ACCOUNTS")"
 
   title "Secure Boot"
   local sb
