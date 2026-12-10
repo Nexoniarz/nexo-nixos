@@ -8,6 +8,10 @@
 # automatically), a disk, and how to use it: erase it, use free space next to
 # Windows, or replace an old Linux while keeping Windows. Btrfs, optional
 # LUKS2, Limine with this machine's own Secure Boot keys, other OSes detected.
+# Started with `sh install.sh`? This needs bash (arrays, process substitution).
+if [ -z "${BASH_VERSION:-}" ] || (shopt -qo posix 2>/dev/null); then
+  exec bash "$0" "$@"
+fi
 set -euo pipefail
 
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
@@ -133,7 +137,8 @@ fun_build() { # title command...  — runs the command in the background, shows 
   shift
   rm -f "$blog" "$done"
   echo "── $title: $*" >> "$LOG"
-  ( "$@" > "$blog" 2>&1 </dev/null; echo $? > "$done" ) &
+  { printf '$'; printf ' %q' "$@"; echo; } > "$blog"
+  ( "$@" >> "$blog" 2>&1 </dev/null; echo $? > "$done" ) &
   pid=$!
   if ! python3 "$FUN" watch --log "$blog" --done "$done" --total "${TOTAL:-1}" --title "$title"; then
     if [ ! -e "$done" ]; then
@@ -574,6 +579,12 @@ write_host_files() { # target repo
 }
 
 plan_install() { # target repo
+  [ -n "$PRESET" ] && [ -f "$1/flake.nix" ] && [ -f "$1/hosts/$PRESET/default.nix" ] ||
+    die "The configuration in $1 is incomplete (preset '$PRESET')."
+  # Evaluate first: a broken config fails here with nix's own message.
+  nix --extra-experimental-features "nix-command flakes" eval --raw \
+    "path:$1#nixosConfigurations.$PRESET.config.system.build.toplevel.drvPath"
+  echo
   TOTAL=$(plan_total --store "$MNT" --extra-substituters 'auto?trusted=1' \
     "path:$1#nixosConfigurations.$PRESET.config.system.build.toplevel")
   keep TOTAL
