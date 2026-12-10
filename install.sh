@@ -766,6 +766,12 @@ setup_secureboot() {
   cp -a /var/lib/sbctl "$MNT/var/lib/"
 }
 
+give_config() { # /etc/nixos belongs to the main account: nexo-update uses its git/GitHub login
+  local main
+  main=$(jq -r '.main // "nexoniarz"' "$ACCOUNTS")
+  nixos-enter --root "$MNT" -- chown -R "$main:users" /etc/nixos
+}
+
 set_passwords() {
   nixos-enter --root "$MNT" -- chpasswd < "$PASSWORDS"
   shred -u "$PASSWORDS" 2>/dev/null || rm -f "$PASSWORDS"
@@ -789,6 +795,7 @@ do_install() {
   info "  Planning and building can take a while — press G to play while you wait."
   fun_build "Installing $PRESET" install_job "$target"
   step "Setting account passwords" set_passwords
+  step "Giving /etc/nixos to the main account" give_config
   step "Final git registration" git_track "$target"
 
   local next=("$(gum style --bold --foreground '#a6e3a1' '✔ Installed.')" "")
@@ -802,6 +809,7 @@ do_install() {
   fi
   $ENCRYPT && next+=("" "With Secure Boot on, let the TPM unlock the disk:  nexo-secureboot tpm")
   next+=("" "Add or change accounts any time:  nexo-accounts")
+  next+=("" "Keep it up to date:  nexo-update")
   next+=("" "Rebuild later with:  nexo-rebuild   (or: sudo nixos-rebuild switch --flake /etc/nixos)")
   box "${next[@]}"
 }
@@ -855,6 +863,9 @@ do_adopt() {
   step "Looking for other operating systems" \
     bash "$REPO/core/tools/nexo-detect-os.sh" --output "$target/hosts/$PRESET/other-systems.json"
   step "Registering files with git" git_track "$target"
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    step "Giving /etc/nixos to $SUDO_USER" chown -R "$SUDO_USER:$(id -gn "$SUDO_USER")" "$target"
+  fi
   fun_build "Building $PRESET and installing Limine" adopt_job "$target"
 
   box "$(gum style --bold --foreground '#a6e3a1' '✔ Done.')" "" \

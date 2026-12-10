@@ -8,5 +8,6 @@
     ./firefox
     ./fastfetch
     ./virtualisation.nix
+    ./disks.nix
   ];
 }

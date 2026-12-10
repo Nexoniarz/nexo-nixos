@@ -23,6 +23,7 @@ One NixOS configuration for all my machines, plus a TUI installer.
 ```text
 flake.nix          # nixosConfigurations.<hostname> for every folder in hosts/
 install.sh         # the TUI installer (also: nix run .#install)
+core/tools/        # nexo-update, nexo-accounts, nexo-secureboot, nexo-detect-os, ...
 installer/fun.py   # intro animation, live build screen, Dependency Dash
 core/
   options.nix      # nexo.* switches the hosts set
@@ -147,16 +148,53 @@ later, "Make this the main account" on another admin moves the role. It can't be
 
 The repo is public, so usernames and full names in `accounts.json` are visible on GitHub.
 
-## Everyday
+## Updating
 
 ```sh
-nexo-rebuild            # re-detect other OSes, then nixos-rebuild switch --flake /etc/nixos#$(hostname)
-nexo-rebuild boot
-nexo-detect-os --print  # just show what's found
-nix flake update --flake /etc/nixos   # move to newer nixpkgs, then nexo-rebuild
+nexo-update
 ```
 
-`nixos-rebuild switch --flake /etc/nixos` also works on its own: the flake attribute is the hostname.
+| Choice | What it does |
+|---|---|
+| **Full update** | gets the latest config from GitHub **and** the newest packages (`nix flake update`) |
+| **Config only** | gets the latest config from GitHub, keeps the same package versions |
+| **Apply local** | rebuilds exactly what's in `/etc/nixos` now (after you edited something) |
+| **Undo** | goes back to the previous system |
+
+Then you choose **Now** (switch right away), **At next boot** (safest for big updates, e.g. a new
+kernel or NVIDIA driver), or **Only build** (build it and see what would change).
+
+Every update first **builds and shows what changes**, with package versions old → new and a note
+if the kernel changes. You confirm before anything is applied. If the build fails, nothing changes.
+This machine's own files (`hosts/<host>/`) are committed automatically. At the end it offers to
+**push** to GitHub so your other machines get the same package versions and machine files.
+
+Without the menu: `nexo-update --full --boot`, `--config --now`, `--local --build`, `--undo`, `-y`.
+
+### On each machine
+
+- **Installed with `install.sh` from a clone:** `/etc/nixos` is already a git clone of this repo
+  and belongs to the main account. Just run `nexo-update`.
+- **Installed with `nix run`, or an older copy:** run `nexo-update` and pick **Connect**. It links
+  `/etc/nixos` to GitHub, keeps this machine's files, and pushes them.
+- **To push from a machine**, log in to GitHub once: `gh auth login`.
+
+Usual routine: on one machine, **Full update** then push. On the others, **Config only**: they get
+exactly the same package versions from `flake.lock`, so nothing is built twice.
+
+Lower-level: `nexo-rebuild [switch|boot]` rebuilds `/etc/nixos` without touching git.
+
+## Disks
+
+GParted, KDE Partition Manager and GNOME Disks, with the tools for FAT12/16/32, exFAT, NTFS,
+ext2/3/4, Btrfs, XFS, F2FS, HFS/HFS+, JFS, NILFS2, UDF, bcachefs, LVM, LUKS and RAID.
+(ReiserFS is gone: nixpkgs removed it as unmaintained.)
+
+## Other systems in the boot menu
+
+```sh
+nexo-detect-os --print  # what's found; nexo-update refreshes it automatically
+```
 
 ## Other tools
 

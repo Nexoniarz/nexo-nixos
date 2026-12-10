@@ -32,12 +32,10 @@
     git
     gh
     vim
-    kdePackages.partitionmanager
     efibootmgr
     pciutils
     psmisc
     usbutils
-    smartmontools
     file
     firejail
     gnupg

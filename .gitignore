@@ -1,3 +1,4 @@
 .claude
 result
 result-*
+__pycache__/
