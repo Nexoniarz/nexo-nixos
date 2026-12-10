@@ -35,7 +35,7 @@ if [ "$(id -u)" != 0 ]; then
   exec sudo -E bash "$0" "$@"
 fi
 
-NEEDED=(gum parted sgdisk cryptsetup mkfs.btrfs mkfs.fat jq git sbctl lspci efibootmgr partprobe wipefs blkid findmnt)
+NEEDED=(python3 gum parted sgdisk cryptsetup mkfs.btrfs mkfs.fat jq git sbctl lspci efibootmgr partprobe wipefs blkid findmnt)
 missing=false
 for c in "${NEEDED[@]}"; do command -v "$c" >/dev/null || missing=true; done
 if $missing; then
@@ -45,7 +45,7 @@ if $missing; then
   echo "Fetching installer tools (gum, parted, cryptsetup, sbctl...)..."
   export NEXO_BOOTSTRAPPED=1
   exec nix --extra-experimental-features "nix-command flakes" shell \
-    nixpkgs#gum nixpkgs#parted nixpkgs#gptfdisk nixpkgs#cryptsetup nixpkgs#btrfs-progs \
+    nixpkgs#python3 nixpkgs#gum nixpkgs#parted nixpkgs#gptfdisk nixpkgs#cryptsetup nixpkgs#btrfs-progs \
     nixpkgs#dosfstools nixpkgs#jq nixpkgs#git nixpkgs#sbctl nixpkgs#pciutils \
     nixpkgs#efibootmgr nixpkgs#util-linux nixpkgs#ntfs3g \
     --command bash "$0" "$@"
@@ -71,7 +71,10 @@ err()   { gum style --foreground "#f38ba8" "✘ $*" >&2; }
 die()   { err "$*"; echo "  log: $LOG" >&2; exit 1; }
 box()   { gum style --border rounded --border-foreground "#585b70" --padding "1 2" --margin "1 0" "$@"; }
 
+FUN="$REPO/installer/fun.py"
+
 banner() {
+  [ -t 1 ] && python3 "$FUN" intro 2>/dev/null || true
   clear
   gum style --border double --border-foreground "#89b4fa" --foreground "#cdd6f4" \
     --align center --width 60 --padding "1 4" --margin "1 2" \
@@ -102,13 +105,6 @@ step() { # description command...
     exit 1
   fi
 }
-# Same, but the command's output stays visible (long builds).
-loud() { # description command...
-  local desc=$1; shift
-  title "$desc"
-  echo "── $desc: $*" >> "$LOG"
-  if "$@" 2>&1 | tee -a "$LOG"; then ok "$desc"; else die "$desc failed"; fi
-}
 
 settle() { partprobe "$1" 2>/dev/null || true; udevadm settle 2>/dev/null || sleep 2; }
 gib() { awk -v b="$1" 'BEGIN { printf "%.1f GiB", b / 1073741824 }'; }
@@ -122,6 +118,40 @@ ask_password() { # prompt -> stdout (asks twice)
     [ "$a" = "$b" ] && { printf '%s' "$a"; return; }
     warn "They don't match — try again." >&2
   done
+}
+
+# ── long builds: live progress screen + Dependency Dash ─────────────────────
+plan_total() { # nix build args... -> how many paths will be fetched or built
+  nix --extra-experimental-features "nix-command flakes" build --dry-run "$@" 2>&1 | awk '
+    /will be (built|fetched)/ && /^these/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) { n += $i; break } }
+    /^this (derivation|path) will be/ { n += 1 }
+    END { print n + 0 }'
+}
+
+fun_build() { # title command...  — runs the command in the background, shows the fun screen
+  local title=$1 blog=/tmp/nexo-build.log done=/tmp/nexo-build.done pid rc
+  shift
+  rm -f "$blog" "$done"
+  echo "── $title: $*" >> "$LOG"
+  ( "$@" > "$blog" 2>&1 </dev/null; echo $? > "$done" ) &
+  pid=$!
+  if ! python3 "$FUN" watch --log "$blog" --done "$done" --total "${TOTAL:-1}" --title "$title"; then
+    if [ ! -e "$done" ]; then
+      # Screen closed early (or couldn't start): keep showing plain output.
+      title "$title"
+      tail -n +1 -f "$blog" --pid="$pid" || true
+    fi
+  fi
+  wait "$pid" 2>/dev/null || true
+  rc=$(cat "$done" 2>/dev/null || echo 1)
+  cat "$blog" >> "$LOG"
+  if [ "$rc" = 0 ]; then
+    ok "$title"
+  else
+    err "$title failed (exit $rc)"
+    tail -n 25 "$blog" | gum style --foreground "#f38ba8" --margin "0 2"
+    die "Fix the problem above and run the installer again."
+  fi
 }
 
 # ── hardware → preset ────────────────────────────────────────────────────────
@@ -543,6 +573,12 @@ write_host_files() { # target repo
   } > "$hd/install.nix"
 }
 
+plan_install() { # target repo
+  TOTAL=$(plan_total --store "$MNT" --extra-substituters 'auto?trusted=1' \
+    "path:$1#nixosConfigurations.$PRESET.config.system.build.toplevel")
+  keep TOTAL
+}
+
 copy_repo() { # dest
   mkdir -p "$1"
   # Everything except build results; keeps .git so the history comes along.
@@ -588,7 +624,9 @@ do_install() {
   info "$(jq -r 'if length == 0 then "  none found" else .[] | "  • \(.name)" end' "$target/hosts/$PRESET/other-systems.json")"
   step "Registering files with git" git_track "$target"
   step "Secure Boot keys" setup_secureboot
-  loud "Building and installing NixOS ($PRESET) — this takes a while" \
+  step "Planning the build" plan_install "$target"
+  info "  $TOTAL packages to download or build"
+  fun_build "Installing $PRESET" \
     nixos-install --root "$MNT" --flake "path:$target#$PRESET" --no-root-passwd --no-channel-copy
   step "Setting account passwords" set_passwords
   step "Final git registration" git_track "$target"
@@ -652,7 +690,8 @@ do_adopt() {
   step "Looking for other operating systems" \
     bash "$REPO/core/tools/nexo-detect-os.sh" --output "$target/hosts/$PRESET/other-systems.json"
   step "Registering files with git" git_track "$target"
-  loud "Building $PRESET and installing Limine" \
+  TOTAL=$(plan_total "$target#nixosConfigurations.$PRESET.config.system.build.toplevel")
+  fun_build "Building $PRESET and installing Limine" \
     nixos-rebuild boot --flake "$target#$PRESET" --install-bootloader
 
   box "$(gum style --bold --foreground '#a6e3a1' '✔ Done.')" "" \

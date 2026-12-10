@@ -32,11 +32,11 @@ in
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
       PermitRootLogin = "no";
-      AllowUsers = [ "nexoniarz" ];
+      AllowUsers = [ config.nexo.mainUser ];
     };
   };
 
-  users.users."nexoniarz".openssh.authorizedKeys.keys =
+  users.users.${config.nexo.mainUser}.openssh.authorizedKeys.keys =
     lib.attrValues (removeAttrs machineKeys [ config.networking.hostName ]);
 
   # Inserted at the top of the firewall chain (rules appended at the end would come after its

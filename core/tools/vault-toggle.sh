@@ -5,7 +5,7 @@ usage() { echo 'Usage: vault-toggle [--init]'; }
 case "${1:-}" in ""|--init) ;; -h|--help) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
 [[ $# -le 1 ]] || { usage >&2; exit 2; }
 [[ $EUID -ne 0 ]] || { echo 'Run as your desktop user, not root.' >&2; exit 1; }
-volume="${VAULT_VOLUME:-/run/media/nexoniarz/Lukas}"
+volume="${VAULT_VOLUME:-/run/media/${SUDO_USER:-$USER}/Lukas}"
 cipher="$volume/.vault_cipher"
 mount_dir="$HOME/Vault"
 lock_dir="${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR must be set}"

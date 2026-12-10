@@ -9,7 +9,7 @@
 # Passwords never go there: they're set with chpasswd after the rebuild.
 set -euo pipefail
 
-PRIMARY=nexoniarz
+PRIMARY=nexoniarz   # default main account; accounts.json "main" overrides it
 flake=${NEXO_FLAKE:-/etc/nixos}
 host=$(hostname)
 file=""
@@ -47,13 +47,17 @@ warn() { gum style --foreground "#f9e2af" "! $*" >&2; }
 err()  { gum style --foreground "#f38ba8" "✘ $*" >&2; }
 
 # ── state ────────────────────────────────────────────────────────────────────
-DEFAULT='{"autologin": null, "users": {"'$PRIMARY'": {"description": "Nexoniarz", "admin": true,
-  "shell": "zsh", "apps": "all", "groups": ["fuse", "i2c", "plugdev"]}}}'
+DEFAULT='{"main": "'$PRIMARY'", "autologin": null, "users": {"'$PRIMARY'": {"description": "Nexoniarz",
+  "admin": true, "shell": "zsh", "apps": "all", "groups": ["fuse", "i2c", "plugdev"]}}}'
+fresh=false
 if [ -s "$file" ]; then
   json=$(jq -c . "$file")
 else
   json=$(jq -c . <<<"$DEFAULT")
+  fresh=true
 fi
+PRIMARY=$(jq -r '.main // "nexoniarz"' <<<"$json")
+json=$(jq -c --arg p "$PRIMARY" '.main = $p' <<<"$json")
 original=$json
 declare -A PASSWORDS=()   # pending passwords, set after the rebuild
 STATUS=""                 # message shown above the menu until the next action
@@ -125,7 +129,7 @@ pick_shell() { # current -> stdout
 }
 pick_apps() { # current -> stdout ("all" or "basic")
   # No commas in labels: gum's --selected splits on them.
-  local all="all     everything nexoniarz has: Blender / GIMP / dev tools / games"
+  local all="all     everything $PRIMARY has: Blender / GIMP / dev tools / games"
   local basic="basic   only the system-wide apps: browser / office / media"
   local c
   c=$(gum choose --header "Apps" --selected "$( [ "$1" = all ] && echo "$all" || echo "$basic")" "$all" "$basic") || return 1
@@ -175,7 +179,10 @@ edit_user() { # user
     local items=("Full name" "Administrator: $(jget ".users[\"$u\"].admin // false")"
       "Shell: $(jget ".users[\"$u\"].shell // \"zsh\"")" "Apps: $(jget ".users[\"$u\"].apps // \"basic\"")"
       "Groups" "Password${PASSWORDS[$u]+ (new one pending)}")
-    [ "$u" != "$PRIMARY" ] && items+=("Remove account")
+    if [ "$u" != "$PRIMARY" ]; then
+      [ "$(jget ".users[\"$u\"].admin // false")" = true ] && items+=("Make this the main account")
+      items+=("Remove account")
+    fi
     items+=("← Back")
     c=$(gum choose --header "Edit $u" "${items[@]}") || return 0
     case $c in
@@ -198,6 +205,12 @@ edit_user() { # user
       Password*)
         v=$(ask_password "New password for $u") || continue
         PASSWORDS[$u]=$v ;;
+      "Make this the main account")
+        if gum confirm "Make $u the main account? (all apps, SSH between your machines; $PRIMARY stays an admin)"; then
+          jset --arg u "$u" '.main = $u | .users[$u].apps = "all"'
+          PRIMARY=$u
+          STATUS="$u is now the main account."
+        fi ;;
       "Remove account")
         if gum confirm --default=false "Remove $u? (you'll be asked about the home folder after applying)"; then
           jset --arg u "$u" 'del(.users[$u]) | if .autologin == $u then .autologin = null else . end'
@@ -298,9 +311,29 @@ apply() {
 }
 
 # ── main menu ────────────────────────────────────────────────────────────────
-if $installer && [ -z "${PASSWORDS[$PRIMARY]:-}" ]; then
+choose_main_account() { # installer, fresh: pick the main username + full name
+  local name desc old=$PRIMARY
   clear_screen
-  PASSWORDS[$PRIMARY]=$(ask_password "Password for $PRIMARY (the main account)") || exit 1
+  info "The main account is the admin: it gets all the apps and SSH between your machines."
+  while true; do
+    name=$(gum input --header "Main account username" --value "$old" --placeholder "$old") || exit 1
+    name=${name:-$old}
+    [ "$name" = "$old" ] && break
+    valid_name "$name" && break
+  done
+  desc=$(gum input --header "Full name (shown on the login screen)" \
+    --value "$( [ "$name" = "$old" ] && jget ".users[\"$old\"].description" || echo "${name^}")") || exit 1
+  jset --arg o "$old" --arg n "$name" --arg d "${desc:-${name^}}" \
+    '.users[$n] = (.users[$o] + {description: $d}) | if $o != $n then del(.users[$o]) else . end | .main = $n'
+  PRIMARY=$name
+}
+
+if $installer; then
+  $fresh && choose_main_account
+  if [ -z "${PASSWORDS[$PRIMARY]:-}" ]; then
+    clear_screen
+    PASSWORDS[$PRIMARY]=$(ask_password "Password for $PRIMARY (the main account)") || exit 1
+  fi
 fi
 while true; do
   clear_screen

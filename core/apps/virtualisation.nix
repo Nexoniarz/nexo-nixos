@@ -11,7 +11,7 @@
   };
   programs.virt-manager.enable = true;
   environment.systemPackages = [ pkgs.qemu ];
-  users.users.nexoniarz.extraGroups = [ "libvirtd" ];
+  users.users.${config.nexo.mainUser}.extraGroups = [ "libvirtd" ];
 
   # Keep libvirt's existing default NAT network and mark it for autostart.
   # Run after the daemon/configuration is ready and before guest restoration.

@@ -1,7 +1,7 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 
 {
-  users.users."nexoniarz".packages = with pkgs; [
+  users.users.${config.nexo.mainUser}.packages = with pkgs; [
     brightnessctl
     ddcutil
     lm_sensors

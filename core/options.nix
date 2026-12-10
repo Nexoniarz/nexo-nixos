@@ -7,6 +7,15 @@ let
 in
 {
   options.nexo = {
+    mainUser = mkOption {
+      type = types.str;
+      default = "nexoniarz";
+      description = ''
+        The main account: admin, gets the personal apps, SSH between my
+        machines. Set by "main" in hosts/<host>/accounts.json.
+      '';
+    };
+
     hostDir = mkOption {
       type = types.path;
       description = "This host's folder in the repo (hosts/<name>); set by flake.nix.";

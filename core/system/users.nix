@@ -5,6 +5,7 @@
 # machine with chpasswd (users stay mutable).
 #
 #   {
+#     "main": "nexoniarz",
 #     "autologin": null,
 #     "users": {
 #       "nexoniarz": { "description": "Nexoniarz", "admin": true, "shell": "zsh",
@@ -14,12 +15,14 @@
 #     }
 #   }
 #
-# admin  -> wheel (sudo). apps "all" -> the same personal apps as nexoniarz
+# "main" is the main account (default nexoniarz): always admin, owns the
+# personal apps, the only one allowed in over SSH.
+# admin  -> wheel (sudo). apps "all" -> the same personal apps as the main account
 # (Blender, GIMP, dev tools, games...); "basic" -> only the system-wide ones.
 let
-  primary = "nexoniarz";
   file = config.nexo.hostDir + "/accounts.json";
   data = if builtins.pathExists file then lib.importJSON file else { };
+  primary = config.nexo.mainUser;
 
   defaults = {
     description = "";
@@ -30,7 +33,7 @@ let
   };
   # The primary account always exists (other modules hang packages on it).
   accounts =
-    { ${primary} = { description = "Nexoniarz"; admin = true; apps = "all"; groups = [ "fuse" "i2c" "plugdev" ]; }; }
+    { ${primary} = { description = lib.toSentenceCase primary; admin = true; apps = "all"; groups = [ "fuse" "i2c" "plugdev" ]; }; }
     // (data.users or { });
   account = name: defaults // accounts.${name};
 
@@ -43,6 +46,8 @@ let
   autologin = data.autologin or null;
 in
 {
+  nexo.mainUser = lib.mkIf (data ? main) data.main;
+
   users.mutableUsers = true;
 
   users.users = lib.mapAttrs (name: _:

@@ -26,7 +26,7 @@
   # extraPackages; Shift_R+F12 toggles it.
   programs.steam.extraPackages = [ pkgs.mangohud ];
 
-  users.users."nexoniarz".packages = with pkgs; [
+  users.users.${config.nexo.mainUser}.packages = with pkgs; [
     mangohud
     prismlauncher
     osu-lazer-bin

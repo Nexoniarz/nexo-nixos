@@ -23,6 +23,7 @@ One NixOS configuration for all my machines, plus a TUI installer.
 ```text
 flake.nix          # nixosConfigurations.<hostname> for every folder in hosts/
 install.sh         # the TUI installer (also: nix run .#install)
+installer/fun.py   # intro animation, live build screen, Dependency Dash
 core/
   options.nix      # nexo.* switches the hosts set
   boot/            # Limine, Secure Boot, TPM, Plymouth, wallpaper
@@ -65,8 +66,14 @@ sudo ./install.sh
      The old distro's boot loader folders on the Windows EFI partition (and their firmware
      entries) can be removed too.
 4. **Encryption**: LUKS2 or none.
-5. **Accounts**: password for `nexoniarz`, plus any other accounts (see [Accounts](#accounts)).
+5. **Accounts**: the main account (`nexoniarz` by default, rename it if you like), its password,
+   plus any other accounts (see [Accounts](#accounts)).
 6. **Secure Boot**: if the firmware is in Setup Mode, keys can be enrolled right away.
+
+While it builds you get a live screen: a progress bar (packages downloaded/built vs. the
+planned total), the current package, the log, and **Dependency Dash**: press **G** and jump
+(space/↑) over broken packages, duck (↓) under flying segfaults. The install's progress stays
+at the top and it tells you when it's done. High score: `/tmp/nexo-dash.best`.
 
 Layout: a new 2 GiB EFI partition (Limine keeps kernels there; Windows' 100 MB one
 is left alone) + Btrfs (`@ @home @nix @log`, zstd) on the rest. Swap is zram.
@@ -131,7 +138,9 @@ A menu to add, edit and remove accounts on this machine, then rebuild:
 The installer uses the same menu. Accounts are stored per machine in
 `hosts/<host>/accounts.json`. **Passwords are never written to the repo**: they're set
 on the machine (`chpasswd`). When you remove an account, the tool asks whether to delete its home folder too.
-`nexoniarz` is the main account and can't be removed.
+The **main account** (`"main"` in `accounts.json`, `nexoniarz` by default) is always an admin,
+gets all the personal apps and is the one allowed in over SSH. You choose its name in the installer;
+later, "Make this the main account" on another admin moves the role. It can't be removed.
 
 The repo is public, so usernames and full names in `accounts.json` are visible on GitHub.
 
