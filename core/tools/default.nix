@@ -14,7 +14,7 @@ in
     (tool "vault-toggle" [ coreutils util-linux findutils gocryptfs ])
     (tool "strip-metadata" [ coreutils findutils exiftool ])
     (tool "nexo-detect-os" [ coreutils util-linux findutils gnused jq git ])
-    (tool "nexo-secureboot" [ coreutils util-linux gawk jq sbctl systemd ])
+    (tool "nexo-secureboot" [ coreutils util-linux gawk jq sbctl systemd e2fsprogs ])
     (tool "nexo-rebuild" [ coreutils inetutils ])
     (tool "nexo-accounts" [ coreutils gawk gnugrep jq gum git shadow getent inetutils ])
     # The live build screen (and Dependency Dash) from the installer.

@@ -82,8 +82,18 @@ Leave Secure Boot itself OFF, save, boot back here and run: nexo-secureboot enro
 EOF
     exit 1
   fi
+  # The kernel marks the Secure Boot variables immutable (chattr +i) so
+  # nothing rewrites them by accident; sbctl refuses until that's lifted.
+  # It comes back by itself at the next boot.
+  local v
+  for v in /sys/firmware/efi/efivars/{PK,KEK,db,dbx}-*; do
+    [ -e "$v" ] && chattr -i "$v" 2>/dev/null || true
+  done
   echo "Enrolling keys (own + Microsoft + firmware built-in)..."
-  sbctl enroll-keys --microsoft --firmware-builtin
+  if ! sbctl enroll-keys --microsoft --firmware-builtin; then
+    warn "That didn't work with the firmware's built-in keys; trying own + Microsoft only..."
+    sbctl enroll-keys --microsoft || die "Enrolling failed. Is the firmware really in Setup Mode? (nexo-secureboot status)"
+  fi
   ok "Keys enrolled."
   resign_bootloader
   echo
