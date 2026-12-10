@@ -136,16 +136,20 @@ def intro(scr):
 
 # ── install log follower ─────────────────────────────────────────────────────
 STORE_NAME = re.compile(r"/nix/store/[a-z0-9]{32}-([^'\s]+)")
+# "these 97 derivations will be built:", "these 16 paths will be fetched (…)",
+# "this derivation will be built:", "this path will be fetched (…)"
+PLANNED = re.compile(r"^th(?:ese (\d+)|is) (?:derivations?|paths?) will be (?:built|fetched)")
 
 
 class Install:
     def __init__(self, log, done, total):
-        self.log, self.done_file, self.total = log, done, max(1, total)
+        self.log, self.done_file = log, done
+        self.total = total          # 0 until the dry run has printed its totals
         self.pos = 0
         self.lines = []
         self.copied = self.built = 0
-        self.current = "starting…"
-        self.phase = "Preparing"
+        self.current = "evaluating the configuration (a few minutes)…"
+        self.phase = "Planning"
         self.rc = None
         self.started = time.time()
         self.finished_at = None
@@ -165,7 +169,11 @@ class Install:
             self.lines.append(line)
             m = STORE_NAME.search(line)
             name = m.group(1).removesuffix(".drv") if m else None
-            if line.startswith("copying path"):
+            planned = PLANNED.match(line)
+            if planned:
+                self.total += int(planned.group(1) or 1)
+                self.current = f"{self.total} packages to download or build"
+            elif line.startswith("copying path"):
                 self.copied += 1
                 self.phase = "Downloading"
                 self.current = name or line
@@ -190,6 +198,8 @@ class Install:
     def fraction(self):
         if self.rc == 0:
             return 1.0
+        if self.total <= 0:
+            return 0.0
         return min(0.99, (self.copied + self.built) / self.total)
 
     def elapsed(self):
@@ -212,7 +222,7 @@ def draw_progress(scr, y, w, inst, t):
             put(scr, y, 3 + i, "░", col("dim"))
     put(scr, y, 3 + bar_w, "]", col("dim"))
     put(scr, y, 5 + bar_w, f"{int(frac * 100):3d}%", col("text", True))
-    put(scr, y, 11 + bar_w, f"{inst.copied + inst.built}/{inst.total}", col("dim"))
+    put(scr, y, 11 + bar_w, f"{inst.copied + inst.built}/{inst.total or '?'}", col("dim"))
     spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[int(t * 12) % 10] if inst.rc is None else ("✔" if inst.rc == 0 else "✘")
     phase_col = "green" if inst.rc == 0 else "red" if inst.rc else "mauve"
     put(scr, y + 1, 2, f"{spin} {inst.phase}", col(phase_col, True))
@@ -471,7 +481,7 @@ def main():
     wa = sub.add_parser("watch")
     wa.add_argument("--log", required=True)
     wa.add_argument("--done", required=True)
-    wa.add_argument("--total", type=int, default=1)
+    wa.add_argument("--total", type=int, default=0)
     wa.add_argument("--title", default="Installing")
     args = ap.parse_args()
     os.environ.setdefault("ESCDELAY", "25")

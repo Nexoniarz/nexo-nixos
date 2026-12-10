@@ -137,11 +137,11 @@ ask_password() { # prompt -> stdout (asks twice)
 }
 
 # ── long builds: live progress screen + Dependency Dash ─────────────────────
-plan_total() { # nix build args... -> how many paths will be fetched or built
-  nix --extra-experimental-features "nix-command flakes" build --dry-run "$@" 2>&1 | awk '
-    /will be (built|fetched)/ && /^these/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) { n += $i; break } }
-    /^this (derivation|path) will be/ { n += 1 }
-    END { print n + 0 }'
+# The build job prints a dry run first ("these N derivations will be built",
+# "these M paths will be fetched"); the live screen reads the totals from it.
+dry_run() { # nix build args...
+  echo "Planning: evaluating the configuration and checking the binary cache..."
+  nix --extra-experimental-features "nix-command flakes" build --dry-run "$@"
 }
 
 fun_build() { # title command...  — runs the command in the background, shows the fun screen
@@ -152,7 +152,7 @@ fun_build() { # title command...  — runs the command in the background, shows 
   { printf '$'; printf ' %q' "$@"; echo; } > "$blog"
   ( "$@" >> "$blog" 2>&1 </dev/null; echo $? > "$done" ) &
   pid=$!
-  if ! python3 "$FUN" watch --log "$blog" --done "$done" --total "${TOTAL:-1}" --title "$title"; then
+  if ! python3 "$FUN" watch --log "$blog" --done "$done" --title "$title"; then
     if [ ! -e "$done" ]; then
       # Screen closed early (or couldn't start): keep showing plain output.
       title "$title"
@@ -728,16 +728,16 @@ write_host_files() { # target repo
   } > "$hd/install.nix"
 }
 
-plan_install() { # target repo
+check_config() { # target repo
   [ -n "$PRESET" ] && [ -f "$1/flake.nix" ] && [ -f "$1/hosts/$PRESET/default.nix" ] ||
     die "The configuration in $1 is incomplete (preset '$PRESET')."
-  # Evaluate first: a broken config fails here with nix's own message.
-  nix --extra-experimental-features "nix-command flakes" eval --raw \
-    "path:$1#nixosConfigurations.$PRESET.config.system.build.toplevel.drvPath"
-  echo
-  TOTAL=$(plan_total --store "$MNT" --extra-substituters 'auto?trusted=1' \
-    "path:$1#nixosConfigurations.$PRESET.config.system.build.toplevel")
-  keep TOTAL
+}
+
+install_job() { # target repo — runs in the background behind the live screen
+  # Same store and substituters as nixos-install uses, so the totals match.
+  dry_run --store "$MNT" --extra-substituters 'auto?trusted=1' \
+    "path:$1#nixosConfigurations.$PRESET.config.system.build.toplevel"
+  nixos-install --root "$MNT" --flake "path:$1#$PRESET" --no-root-passwd --no-channel-copy
 }
 
 copy_repo() { # dest
@@ -785,10 +785,9 @@ do_install() {
   info "$(jq -r 'if length == 0 then "  none found" else .[] | "  • \(.name)" end' "$target/hosts/$PRESET/other-systems.json")"
   step "Registering files with git" git_track "$target"
   step "Secure Boot keys" setup_secureboot
-  step "Planning the build" plan_install "$target"
-  info "  $TOTAL packages to download or build"
-  fun_build "Installing $PRESET" \
-    nixos-install --root "$MNT" --flake "path:$target#$PRESET" --no-root-passwd --no-channel-copy
+  step "Checking the configuration" check_config "$target"
+  info "  Planning and building can take a while — press G to play while you wait."
+  fun_build "Installing $PRESET" install_job "$target"
   step "Setting account passwords" set_passwords
   step "Final git registration" git_track "$target"
 
@@ -808,6 +807,11 @@ do_install() {
 }
 
 # ── adopt: switch an existing NixOS install over to this config ──────────────
+adopt_job() { # target repo
+  dry_run "$1#nixosConfigurations.$PRESET.config.system.build.toplevel"
+  nixos-rebuild boot --flake "$1#$PRESET" --install-bootloader
+}
+
 do_adopt() {
   choose_preset
   local target=/etc/nixos backup="" old_hw old_sv
@@ -851,9 +855,7 @@ do_adopt() {
   step "Looking for other operating systems" \
     bash "$REPO/core/tools/nexo-detect-os.sh" --output "$target/hosts/$PRESET/other-systems.json"
   step "Registering files with git" git_track "$target"
-  TOTAL=$(plan_total "$target#nixosConfigurations.$PRESET.config.system.build.toplevel")
-  fun_build "Building $PRESET and installing Limine" \
-    nixos-rebuild boot --flake "$target#$PRESET" --install-bootloader
+  fun_build "Building $PRESET and installing Limine" adopt_job "$target"
 
   box "$(gum style --bold --foreground '#a6e3a1' '✔ Done.')" "" \
     "Reboot: the firmware starts Limine now." \
