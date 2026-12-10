@@ -52,7 +52,7 @@ To add a machine, copy a `hosts/` folder, rename it to the new hostname, and edi
 ### Fresh install (NixOS live USB, booted in UEFI mode)
 
 ```sh
-git clone https://github.com/Nexoniarz/<this repo> nexo && cd nexo
+git clone https://github.com/Nexoniarz/nexo-nixos && cd nexo-nixos
 sudo ./install.sh
 ```
 
