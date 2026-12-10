@@ -56,8 +56,16 @@ as_owner() { # command... (nix flake update writes flake.lock)
 }
 
 take_ownership() {
-  [ "$OWNER" = "$ME" ] && return 0
-  warn "$FLAKE belongs to $OWNER. Updates and pushing to GitHub work best when it's yours."
+  # The folder and everything in it (a root-owned file inside, e.g. from
+  # a rebuild run as root, makes git fail halfway through).
+  local foreign=""
+  if [ "$OWNER" = "$ME" ]; then
+    foreign=$(find "$FLAKE" ! -user "$ME" -print -quit 2>/dev/null || true)
+    [ -z "$foreign" ] && return 0
+    warn "Some files in $FLAKE aren't yours (e.g. ${foreign#"$FLAKE"/}); git can fail on them."
+  else
+    warn "$FLAKE belongs to $OWNER. Updates and pushing to GitHub work best when it's yours."
+  fi
   if ask "Make $FLAKE yours ($ME)?"; then
     sudo chown -R "$ME:$(id -gn)" "$FLAKE"
     OWNER=$ME
