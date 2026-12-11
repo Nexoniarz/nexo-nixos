@@ -37,7 +37,13 @@ in
       };
 
       nvidia = {
-        enable = mkEnableOption "NVIDIA dGPU(s) as PRIME render-offload GPUs (nixpkgs NVIDIA Open driver)";
+        enable = mkEnableOption "NVIDIA dGPU(s) using the nixpkgs NVIDIA Open driver";
+        displayBusId = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          example = "PCI:1:0:0";
+          description = "Xorg PCI bus ID of the NVIDIA GPU with display outputs to expose through XPrism.";
+        };
         laptop = mkEnableOption "laptop power management for the dGPU (suspend/resume, runtime D3)";
         steamOffload = mkEnableOption "running all of Steam (and its games) on the NVIDIA GPU";
       };

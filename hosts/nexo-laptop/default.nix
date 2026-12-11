@@ -1,5 +1,5 @@
-# ASUS TUF Gaming A15 (FA507NU) — Ryzen 5 7535HS, Radeon 680M iGPU drives
-# the panel, RTX 4050 Max-Q is offload-only (`nvidia-offload <command>`).
+# ASUS TUF Gaming A15 (FA507NU) — Ryzen 5 7535HS, Radeon 680M drives the
+# internal panel and the RTX 4050 Max-Q drives the HDMI port.
 { lib, ... }:
 
 {
@@ -12,6 +12,7 @@
     };
     nvidia = {
       enable = true;
+      displayBusId = "PCI:1:0:0";
       laptop = true;              # suspend/resume and dGPU power-down
     };
   };

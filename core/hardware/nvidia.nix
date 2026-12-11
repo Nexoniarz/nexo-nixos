@@ -5,8 +5,8 @@
 # the NixOS kernel does not enforce module signatures, and the boot chain is
 # protected by Limine's enrolled hashes (../boot/default.nix).
 #
-# The cards render offloaded: run anything on them with `nvidia-offload <cmd>`.
-# Vulkan and CUDA see them directly. XPrism never loads NVIDIA's X driver.
+# `nvidia-offload <cmd>` runs apps on the dGPU. Vulkan and CUDA also see it
+# directly. For display outputs, XPrism uses the built-in modesetting driver.
 let
   nv = config.nexo.graphics.nvidia;
 in

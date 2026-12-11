@@ -1,7 +1,7 @@
 { config, lib, pkgs, ... }:
 
-# The display GPU (iGPU) runs the desktop through XPrism (../desktop/xprism.nix).
-# NVIDIA cards, where present, are render-offload only (./nvidia.nix).
+# The iGPU runs the desktop through XPrism (../desktop/xprism.nix).
+# NVIDIA cards support render offload and can drive their own display outputs.
 let
   igpu = config.nexo.graphics.igpu;
 in

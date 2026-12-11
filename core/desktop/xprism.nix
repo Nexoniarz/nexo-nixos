@@ -10,8 +10,10 @@
 # If XPrism ever fails to start, LightDM shows a black screen: switch to a TTY
 # with Ctrl+Alt+F3, or pick the previous generation in Limine.
 let
-  igpu = config.nexo.graphics.igpu;
+  inherit (config.nexo.graphics) igpu nvidia;
   igpuVendorId = if igpu.vendor == "amd" then "0x1002" else "0x8086";
+  nvidiaDisplay = nvidia.enable && nvidia.displayBusId != null;
+  nvidiaDisplayDriver = "nvidia-outputs";
   xprism = pkgs.xprism;
   forXPrism = drv: drv.override { xorg-server = xprism; };
   inputDrivers = map forXPrism [ pkgs.xf86-input-libinput pkgs.xf86-input-evdev ];
@@ -95,13 +97,10 @@ in
   # xf86-video-amdgpu) with XPrism's.
   services.xserver.modules = lib.mkForce ([ xprism ] ++ inputDrivers);
 
-  # Only the display GPU, with modesetting; NVIDIA's own X driver isn't loaded (it
-  # bypasses XPrism's namespace checks). The RTX still renders everything:
-  # Vulkan and CUDA directly, OpenGL through `nvidia-offload` (NVIDIA's
-  # libGLX over XPrism's DRI3 and Present; tested 2026-11-28). AutoAddGPU
-  # off keeps the NVIDIA cards from being added as extra modesetting GPU
-  # screens.
-  services.xserver.drivers = lib.mkForce [
+  # The iGPU drives the desktop. An explicitly configured NVIDIA GPU can
+  # expose its connectors on the same RandR screen through Reverse PRIME.
+  # Both use XPrism's modesetting driver, which respects its namespace checks.
+  services.xserver.drivers = lib.mkForce ([
     {
       name = "modesetting";
       display = true;
@@ -113,12 +112,23 @@ in
       '' + lib.optionalString igpu.legacyModesetting ''
         Option "Atomic" "false"
       '';
+      screenSection = lib.optionalString nvidiaDisplay ''
+        GPUDevice "Device-${nvidiaDisplayDriver}[0]"
+      '';
     }
-  ];
+  ] ++ lib.optional nvidiaDisplay {
+    name = nvidiaDisplayDriver;
+    driverName = "modesetting";
+    display = false;
+    modules = [ ];
+    deviceSection = ''
+      BusID "${nvidia.displayBusId}"
+    '';
+  });
   # Still in videoDrivers (hardware/nvidia.nix) for the kernel module,
   # Vulkan and CUDA; this tells NixOS not to expect an X driver entry for it.
   services.xserver.externallyConfiguredDrivers =
-    lib.optional config.nexo.graphics.nvidia.enable "nvidia";
+    lib.optional nvidia.enable "nvidia";
   services.xserver.serverFlagsSection = ''
     Option "AutoAddGPU" "false"
   '';
