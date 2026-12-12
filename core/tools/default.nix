@@ -8,6 +8,8 @@ let
   '';
 in
 {
+  imports = [ ./app-routing.nix ];
+
   environment.systemPackages = with pkgs; [
     gocryptfs
     exiftool

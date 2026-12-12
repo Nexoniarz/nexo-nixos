@@ -201,3 +201,44 @@ nexo-detect-os --print  # what's found; nexo-update refreshes it automatically
 - `vault-toggle`: mount or unmount the encrypted vault (`VAULT_VOLUME`, `--init`)
 - `strip-metadata PATH`: preview/strip media metadata (`--apply`, `--reset-times`)
 - `nvidia-offload <cmd>`: run on the NVIDIA GPU (PC, laptop)
+
+## Per-application networking
+
+Run `nexo-app-route` to pick a desktop application and its route. Choices
+are saved in your desktop launcher overrides. Fully quit the app and reopen
+it from the desktop menu after changing its route. Commands run directly
+from a terminal and launchers that execute an app's binary use their own
+network settings.
+
+```sh
+nexo-app-route list
+nexo-app-route proxy-url http://127.0.0.1:8080
+nexo-app-route set firefox.desktop proxy
+nexo-app-route set firefox.desktop direct
+```
+
+Proxy mode passes the HTTP proxy to apps that read the proxy environment.
+In Firefox, use **Use system proxy settings**. Direct mode removes the route
+override and uses the host's network.
+
+For a VPN used only by selected apps, put your provider's WireGuard file at
+`/etc/wireguard/nexo-app-vpn.conf` with root-only permissions. Copy its tunnel
+address and DNS settings into your host configuration. These addresses are
+examples.
+
+```nix
+nexo.appRouting.vpn = {
+  enable = true;
+  addresses = [ "10.64.0.2/32" ];
+  dns = [ "10.64.0.1" ];
+};
+```
+
+After rebuilding, run `nexo-app-route set firefox.desktop vpn`. Apps left on
+Direct, such as Discord or Vesktop, continue to use the host route. The
+selected WireGuard peer needs `AllowedIPs = 0.0.0.0/0` for IPv4 and
+`::/0` for IPv6 if you configure an IPv6 tunnel address. Leave the system-wide
+Mullvad connection disconnected when only selected apps should use the VPN.
+The installed Mullvad desktop client also supports excluding individual apps
+while its system-wide VPN is connected.
+[Mullvad split tunneling](https://mullvad.net/en/help/split-tunneling-with-the-mullvad-app)
