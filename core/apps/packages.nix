@@ -1,6 +1,11 @@
 { config, pkgs, ... }:
 
 {
+  services.mullvad-vpn = {
+    enable = true;
+    gui.enable = true;
+  };
+
   users.users.${config.nexo.mainUser}.packages = with pkgs; [
     brightnessctl
     ddcutil
