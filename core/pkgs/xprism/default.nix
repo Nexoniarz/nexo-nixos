@@ -2,12 +2,12 @@
 # XLibre. Built with nixpkgs' own xorg-server recipe (same dependencies and
 # install layout) on XPrism's source.
 #
-# To update: change `version`, set `hash = lib.fakeHash;`, rebuild, and copy
-# the real hash from the error message.
+# The source is the flake input `xprism`, at XPrism's newest release:
+# `nexo-update --full` updates it (see ../default.nix).
 {
+  release,
   lib,
   xorg-server,
-  fetchFromGitHub,
   libbsd,
   nettle,
   xkbcomp,
@@ -16,14 +16,7 @@
 
 xorg-server.overrideAttrs (old: rec {
   pname = "xprism";
-  version = "26.12.01.01";
-
-  src = fetchFromGitHub {
-    owner = "XPrismOrg";
-    repo = "xserver";
-    tag = "v${version}";
-    hash = "sha256-tEGstXLa3EgQN3O6tTAbE8KtYetQ86RCNLEJ/k2LxsI=";
-  };
+  inherit (release) version src;
 
   patches = [ ];
   buildInputs = old.buildInputs ++ [ libbsd nettle ];

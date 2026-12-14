@@ -7,9 +7,9 @@
 
 rustPlatform.buildRustPackage {
   pname = "wx11";
-  inherit (xprism) version src;
+  inherit (xprism) version;
 
-  sourceRoot = "${xprism.src.name}/wx11";
+  src = "${xprism.src}/wx11";
   cargoLock.lockFile = "${xprism.src}/wx11/Cargo.lock";
 
   nativeBuildInputs = [ pkg-config ];

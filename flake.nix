@@ -1,9 +1,22 @@
 {
   description = "Nexoniarz's NixOS: one config, three machines";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
-  outputs = { self, nixpkgs }:
+    # XPrism's newest releases. `nexo-update --full` moves these tags to the
+    # newest release before `nix flake update`; flake.lock pins what's built.
+    xprism = {
+      url = "github:XPrismOrg/xserver/v26.12.03";
+      flake = false;
+    };
+    xprism-control = {
+      url = "github:XPrismOrg/xprism-control/v26.12.01";
+      flake = false;
+    };
+  };
+
+  outputs = inputs@{ self, nixpkgs, ... }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
@@ -20,6 +33,7 @@
       mkHost = name:
         let dir = ./hosts + "/${name}";
         in nixpkgs.lib.nixosSystem {
+          specialArgs = { inherit inputs; };
           modules = [
             ./core
             dir

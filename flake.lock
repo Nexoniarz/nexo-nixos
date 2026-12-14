@@ -18,7 +18,43 @@
     },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "xprism": "xprism",
+        "xprism-control": "xprism-control"
+      }
+    },
+    "xprism": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797247413,
+        "narHash": "sha256-r8ELbgBC3wxzBAVHkMKJn6+3J/GiUo7qehNtk0bSKvA=",
+        "owner": "XPrismOrg",
+        "repo": "xserver",
+        "rev": "f3aab358fd5c69829ba03f5d9ee91456d77ae7e7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "XPrismOrg",
+        "ref": "v26.12.03",
+        "repo": "xserver",
+        "type": "github"
+      }
+    },
+    "xprism-control": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796773434,
+        "narHash": "sha256-wg0//VIxre5n4nH7DMy/1bAnjPN+7qqWW6uXAmFzdyc=",
+        "owner": "XPrismOrg",
+        "repo": "xprism-control",
+        "rev": "35f54ca61caa83668f075add279a6e9149da5be8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "XPrismOrg",
+        "ref": "v26.12.01",
+        "repo": "xprism-control",
+        "type": "github"
       }
     }
   },

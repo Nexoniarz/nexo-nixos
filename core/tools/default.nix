@@ -21,7 +21,7 @@ in
     (tool "nexo-accounts" [ coreutils gawk gnugrep jq gum git shadow getent inetutils ])
     # The live build screen (and Dependency Dash) from the installer.
     (pkgs.writeShellScriptBin "nexo-update" ''
-      export PATH="/run/wrappers/bin:${lib.makeBinPath [ coreutils gnused gawk findutils jq gum git gh nvd python3 inetutils nix ]}:$PATH"
+      export PATH="/run/wrappers/bin:${lib.makeBinPath [ coreutils gnused gnugrep gawk findutils jq gum git gh nvd python3 inetutils nix ]}:$PATH"
       export NEXO_FUN=${../../installer/fun.py}
       ${builtins.readFile ./nexo-update.sh}
     '')
