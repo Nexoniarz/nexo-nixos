@@ -171,17 +171,46 @@ pull() {
 
 lock_date() { jq -r '.nodes.nixpkgs.locked.lastModified // 0' "$FLAKE/flake.lock" | xargs -I{} date -d @{} +%F; }
 
+# XPrism's flake inputs point at a release tag; move each to the newest one.
+newest_tag() { # owner/repo
+  git ls-remote --tags --refs "https://github.com/$1.git" 2>/dev/null |
+    sed 's|.*refs/tags/||' | grep -E '^v[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\.[0-9]{2})?$' |
+    sort -V | tail -n 1
+}
+
+update_xprism() {
+  local repo cur new moved=""
+  for repo in XPrismOrg/xserver XPrismOrg/xprism-control; do
+    cur=$(sed -n "s|.*\"github:$repo/\(v[0-9.]*\)\".*|\1|p" "$FLAKE/flake.nix")
+    [ -n "$cur" ] || continue
+    new=$(newest_tag "$repo")
+    if [ -z "$new" ]; then
+      warn "Could not look up ${repo#*/}'s releases; keeping $cur"
+    elif [ "$new" != "$cur" ]; then
+      as_owner sed -i "s|\"github:$repo/$cur\"|\"github:$repo/$new\"|" "$FLAKE/flake.nix"
+      moved="$moved ${repo#*/} ${cur#v} → ${new#v},"
+    fi
+  done
+  XPRISM_MOVED=${moved%,}
+  if [ -n "$XPRISM_MOVED" ]; then ok "New XPrism release:$XPRISM_MOVED"; else ok "XPrism is the newest release"; fi
+  return 0
+}
+
 update_packages() {
   local before after
+  update_xprism
   before=$(lock_date)
   as_owner nix --extra-experimental-features "nix-command flakes" flake update --flake "$FLAKE" 2>&1 | tail -n 3 >> "$LOG" ||
     die "nix flake update failed (see $LOG)."
   after=$(lock_date)
-  if g diff --quiet -- flake.lock; then
+  if g diff --quiet -- flake.lock flake.nix; then
     ok "Packages are already the newest (nixpkgs $after)"
   else
     ensure_identity
-    g commit -q -m "flake.lock: nixpkgs $before → $after" -- flake.lock
+    local msg="flake.lock: nixpkgs $before → $after"
+    [ "$before" = "$after" ] && msg="flake.lock: update"
+    [ -n "$XPRISM_MOVED" ] && msg="$msg;$XPRISM_MOVED"
+    g commit -q -m "$msg" -- flake.lock flake.nix
     ok "Packages updated: nixpkgs $before → $after"
   fi
   return 0
