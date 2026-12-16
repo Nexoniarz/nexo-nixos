@@ -45,7 +45,21 @@ in
           description = "Xorg PCI bus ID of the NVIDIA GPU with display outputs to expose through XPrism.";
         };
         laptop = mkEnableOption "laptop power management for the dGPU (suspend/resume, runtime D3)";
-        steamOffload = mkEnableOption "running all of Steam (and its games) on the NVIDIA GPU";
+        steamOffload = mkEnableOption "running all of Steam (and its games), the other game launchers and the Roblox clients on the NVIDIA GPU";
+        offloadEnv = mkOption {
+          type = types.attrsOf types.str;
+          internal = true;
+          readOnly = true;
+          description = "Environment that makes a program render on the NVIDIA GPU.";
+          default = {
+            __NV_PRIME_RENDER_OFFLOAD = "1";
+            __GLX_VENDOR_LIBRARY_NAME = "nvidia";
+            __VK_LAYER_NV_optimus = "NVIDIA_only";
+            # The optimus layer does not hide the iGPU, and Mesa's device_select
+            # layer lists it first. Load only NVIDIA's Vulkan driver instead.
+            VK_LOADER_DRIVERS_SELECT = "nvidia_icd*";
+          };
+        };
       };
     };
 

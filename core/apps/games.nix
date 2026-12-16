@@ -1,5 +1,33 @@
 { config, lib, pkgs, ... }:
 
+let
+  nv = config.nexo.graphics.nvidia;
+
+  # The package with all its programs started on the NVIDIA GPU (menu entries
+  # included), where steamOffload is on. For a new game: (onNvidia pkgs.game)
+  onNvidia = pkg:
+    if !nv.steamOffload then pkg else pkgs.symlinkJoin {
+      name = "${pkg.name}-on-nvidia";
+      paths = [ pkg ];
+      nativeBuildInputs = [ pkgs.makeWrapper ];
+      postBuild = ''
+        for program in ${pkg}/bin/*; do
+          name=$(basename "$program")
+          rm "$out/bin/$name"
+          makeWrapper "$program" "$out/bin/$name" ${
+            lib.escapeShellArgs (lib.concatLists
+              (lib.mapAttrsToList (name: value: [ "--set" name value ]) nv.offloadEnv))
+          }
+        done
+      '';
+    };
+
+  # Flatpak games to run on the NVIDIA GPU: the Roblox clients.
+  nvidiaFlatpaks = [
+    "org.vinegarhq.Sober"
+    "io.github.luohoa97.Cordial"
+  ];
+in
 {
   programs.steam = {
     enable = true;
@@ -12,12 +40,8 @@
     # NVIDIA's libGLX renders on the RTX and hands its frames over through
     # them (what `nvidia-offload` does). Otherwise use `nvidia-offload
     # %command%` per game.
-    package = lib.mkIf config.nexo.graphics.nvidia.steamOffload (pkgs.steam.override {
-      extraEnv = {
-        __VK_LAYER_NV_optimus = "NVIDIA_only";
-        __NV_PRIME_RENDER_OFFLOAD = "1";
-        __GLX_VENDOR_LIBRARY_NAME = "nvidia";
-      };
+    package = lib.mkIf nv.steamOffload (pkgs.steam.override {
+      extraEnv = nv.offloadEnv;
     });
   };
 
@@ -28,7 +52,22 @@
 
   users.users.${config.nexo.mainUser}.packages = with pkgs; [
     mangohud
-    prismlauncher
-    osu-lazer-bin
+    (onNvidia prismlauncher)
+    (onNvidia osu-lazer-bin)
   ];
+
+  # Flatpaks don't see the system's environment, so they get it as a
+  # system-wide override. It is merged with the overrides set in Flatseal.
+  systemd.services.flatpak-nvidia-games = lib.mkIf nv.steamOffload {
+    description = "Run Flatpak games on the NVIDIA GPU";
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = lib.concatMapStringsSep "\n" (app:
+      lib.escapeShellArgs ([ "${config.services.flatpak.package}/bin/flatpak" "override" "--system" ]
+        ++ lib.mapAttrsToList (name: value: "--env=${name}=${value}") nv.offloadEnv
+        ++ [ app ])) nvidiaFlatpaks;
+  };
 }
