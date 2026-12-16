@@ -7,7 +7,7 @@
     # XPrism's newest releases. `nexo-update --full` moves these tags to the
     # newest release before `nix flake update`; flake.lock pins what's built.
     xprism = {
-      url = "github:XPrismOrg/xserver/v26.12.03";
+      url = "github:XPrismOrg/xserver/v26.12.05";
       flake = false;
     };
     xprism-control = {
