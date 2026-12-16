@@ -8,7 +8,12 @@ pref("browser.contentblocking.category", "strict");
 pref("privacy.resistFingerprinting", false);
 pref("privacy.fingerprintingProtection", true);
 pref("privacy.fingerprintingProtection.pbmode", true);
-pref("privacy.fingerprintingProtection.overrides", "+AllTargets,-CSSPrefersColorScheme");
+// Every protection except the ones that make sites janky or wrong:
+//  ReduceTimerPrecision coarsens JS timers to ~16 ms, so heavy apps stutter
+//    (timers still stay at Firefox's normal reduced precision);
+//  JSDateTimeUTC makes sites show times in UTC;
+//  CanvasImageExtractionPrompt blanks or prompts on canvas reads.
+pref("privacy.fingerprintingProtection.overrides", "+AllTargets,-CSSPrefersColorScheme,-ReduceTimerPrecision,-JSDateTimeUTC,-CanvasImageExtractionPrompt");
 
 pref("intl.accept_languages", "en-US, en");
 pref("privacy.spoof_english", 2);
@@ -47,10 +52,42 @@ pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
 pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
 pref("browser.newtabpage.activity-stream.showSponsored", false);
 pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
+pref("browser.newtabpage.activity-stream.feeds.telemetry", false);
+pref("browser.newtabpage.activity-stream.telemetry", false);
+
+pref("toolkit.telemetry.archive.enabled", false);
+pref("toolkit.telemetry.updatePing.enabled", false);
+pref("toolkit.telemetry.bhrPing.enabled", false);
+pref("toolkit.telemetry.firstShutdownPing.enabled", false);
+pref("toolkit.telemetry.newProfilePing.enabled", false);
+pref("toolkit.telemetry.shutdownPingSender.enabled", false);
+pref("toolkit.coverage.opt-out", true);
+pref("app.normandy.api_url", "");
+
+// Crash reports stay on disk; nothing is sent automatically.
+pref("browser.crashReports.unsubmittedCheck.autoSubmit2", false);
+pref("browser.tabs.crashReporting.sendReport", false);
+
+// Add-on recommendations (the about:addons pane talks to third-party analytics).
+pref("extensions.getAddons.showPane", false);
+pref("extensions.htmlaboutaddons.recommendations.enabled", false);
+
+// The AI chatbot sidebar.
+pref("browser.ml.chat.enabled", false);
+
+// Search suggestions send every keystroke typed in the address bar to the search engine.
+pref("browser.search.suggest.enabled", false);
+pref("browser.urlbar.suggest.searches", false);
 
 /*** SECURITY ***/
 
 pref("dom.security.https_only_mode", true);
+// Don't fire a background plain-HTTP request to check sites that are slow over HTTPS.
+pref("dom.security.https_only_mode_send_http_background_request", false);
+
+// Show look-alike domains (e.g. Cyrillic letters) as punycode: xn--...
+pref("network.IDN_show_punycode", true);
 
 pref("browser.safebrowsing.malware.enabled", true);
 pref("browser.safebrowsing.phishing.enabled", true);
@@ -72,6 +109,14 @@ pref("network.connectivity-service.enabled", false);
 
 pref("media.rdd-ffmpeg.enabled", true);
 pref("gfx.webrender.all", true);
+
+/*** SMOOTHNESS (240 Hz display) ***/
+
+// On X11 with EGL, Firefox's frame timer stays at 60 fps; match the monitor.
+pref("layout.frame_rate", 240);
+
+// Keep compiled WebRender shaders on disk: no hitches when a page needs a new one.
+pref("gfx.webrender.program-binary-disk", true);
 
 /*** LOOK & FEEL ***/
 
