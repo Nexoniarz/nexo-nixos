@@ -1,8 +1,9 @@
 # Everything built from source or from a release download, as packages in
-# `pkgs`: pkgs.xprism, pkgs.xprism-control, pkgs.wx11, pkgs.nexopass-gui, pkgs.lazuli.
+# `pkgs`: pkgs.xprism, pkgs.xprism-control, pkgs.wx11, pkgs.nexopass-gui.
 #
 # XPrism and XPrism Control come from the flake inputs of the same names
-# (../../flake.nix), at their newest release tags.
+# (../../flake.nix), at their newest release tags. NexoPass is a release
+# download, pinned in nexopass-gui/release.json.
 { inputs, ... }:
 let
   # The version a source tree's meson.build declares.

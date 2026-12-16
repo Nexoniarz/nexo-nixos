@@ -156,7 +156,7 @@ nexo-update
 
 | Choice | What it does |
 |---|---|
-| **Full update** | gets the latest config from GitHub **and** the newest packages (`nix flake update`), including the newest XPrism, WX11 and XPrism Control releases |
+| **Full update** | gets the latest config from GitHub **and** the newest packages (`nix flake update`), including the newest XPrism, WX11, XPrism Control and NexoPass releases; then updates Flatpaks (right away, also with **At next boot**) |
 | **Config only** | gets the latest config from GitHub, keeps the same package versions |
 | **Apply local** | rebuilds exactly what's in `/etc/nixos` now (after you edited something) |
 | **Undo** | goes back to the previous system |
