@@ -201,7 +201,7 @@ nexo-detect-os --print  # what's found; nexo-update refreshes it automatically
 - `vault-toggle`: mount or unmount the encrypted vault (`VAULT_VOLUME`, `--init`)
 - `strip-metadata PATH`: preview/strip media metadata (`--apply`, `--reset-times`)
 - `nvidia-offload <cmd>`: run on the NVIDIA GPU (PC, laptop). With `steamOffload` (PC), Steam, Prism Launcher,
-  osu!lazer, Sober and Cordial do this by themselves; add others in `core/apps/games.nix`
+  osu!lazer, Sober, Cordial, Vinegar, Epic Games and Bottles do this by themselves; add others in `core/apps/games.nix`
 
 ## Per-application networking
 
