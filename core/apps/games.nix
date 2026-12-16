@@ -22,10 +22,14 @@ let
       '';
     };
 
-  # Flatpak games to run on the NVIDIA GPU: the Roblox clients.
+  # Flatpak games to run on the NVIDIA GPU: Roblox (Sober, Cordial, Vinegar)
+  # and the launchers for Windows games.
   nvidiaFlatpaks = [
     "org.vinegarhq.Sober"
     "io.github.luohoa97.Cordial"
+    "org.vinegarhq.Vinegar"
+    "com.epicgames.launcher"
+    "com.usebottles.bottles"
   ];
 in
 {
