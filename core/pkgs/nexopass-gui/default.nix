@@ -1,6 +1,9 @@
 # NexoPass window (https://github.com/Nexoniarz/NexoPass), fetched from its
 # GitHub release and run with Java 17. Data lives in
 # ~/.local/share/nexopass/ (accounts, site lists, app password).
+#
+# release.json holds the version and hash; `nexo-update --full` moves it to
+# the newest release.
 {
   lib,
   runCommand,
@@ -21,11 +24,12 @@
 }:
 
 let
-  version = "1.3.1";
+  release = lib.importJSON ./release.json;
+  inherit (release) version;
 
   jar = fetchurl {
-    url = "https://github.com/Nexoniarz/NexoPass/releases/download/v${version}/NexoPass-linux-x64-${version}.jar";
-    hash = "sha256-WeUixuz+aLPsMDj+a0Gs09gfikMYYCf8uuZIN89CqVo=";
+    url = "https://github.com/Nexoniarz/NexoPass/releases/download/v${version}/NexoPass-${version}-linux.jar";
+    inherit (release) hash;
   };
 
   libs = [ libGL libx11 libxext libxrender libxtst libxi libxrandr libxcursor fontconfig freetype ];

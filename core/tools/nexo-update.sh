@@ -1,7 +1,7 @@
 # nexo-update — update this machine's NixOS and its config (TUI).
 #
 #   nexo-update                     menu
-#   nexo-update --full   [when]     latest config from GitHub + newest packages
+#   nexo-update --full   [when]     latest config from GitHub + newest packages + Flatpaks
 #   nexo-update --config [when]     latest config from GitHub, same packages
 #   nexo-update --local  [when]     rebuild what's in /etc/nixos now
 #   nexo-update --undo              back to the previous system
@@ -196,21 +196,63 @@ update_xprism() {
   return 0
 }
 
+# NexoPass is a release download: release.json holds its version and hash.
+NEXOPASS=core/pkgs/nexopass-gui/release.json
+update_nexopass() {
+  local cur new hash
+  NEXOPASS_MOVED=""
+  [ -f "$FLAKE/$NEXOPASS" ] || return 0
+  cur=$(jq -r .version "$FLAKE/$NEXOPASS")
+  new=$(newest_tag Nexoniarz/NexoPass || true)
+  new=${new#v}
+  if [ -z "$new" ]; then
+    warn "Could not look up NexoPass's releases; keeping $cur"
+    return 0
+  fi
+  if [ "$new" = "$cur" ]; then ok "NexoPass is the newest release"; return 0; fi
+  # Fails when the tag has no Linux jar (yet): keep the current version then.
+  hash=$(nix --extra-experimental-features "nix-command flakes" store prefetch-file --json \
+    "https://github.com/Nexoniarz/NexoPass/releases/download/v$new/NexoPass-$new-linux.jar" 2>> "$LOG" | jq -r .hash) || hash=""
+  if [ -z "$hash" ]; then
+    warn "NexoPass $new has no Linux download yet; keeping $cur"
+    return 0
+  fi
+  jq -n --arg version "$new" --arg hash "$hash" '{$version, $hash}' > "$WORK/nexopass.json"
+  as_owner cp --no-preserve=mode,ownership "$WORK/nexopass.json" "$FLAKE/$NEXOPASS"
+  NEXOPASS_MOVED=" NexoPass $cur → $new"
+  ok "New NexoPass release: $cur → $new"
+  return 0
+}
+
+# Flatpaks live outside the Nix config; they update right away, not at boot.
+update_flatpaks() {
+  command -v flatpak >/dev/null || return 0
+  title "Updating Flatpaks"
+  if flatpak update -y --noninteractive 2>&1 | tee -a "$LOG"; then
+    ok "Flatpaks are up to date"
+  else
+    warn "Some Flatpaks didn't update (see $LOG)"
+  fi
+  return 0
+}
+
 update_packages() {
   local before after
   update_xprism
+  update_nexopass
   before=$(lock_date)
   as_owner nix --extra-experimental-features "nix-command flakes" flake update --flake "$FLAKE" 2>&1 | tail -n 3 >> "$LOG" ||
     die "nix flake update failed (see $LOG)."
   after=$(lock_date)
-  if g diff --quiet -- flake.lock flake.nix; then
+  if g diff --quiet -- flake.lock flake.nix "$NEXOPASS"; then
     ok "Packages are already the newest (nixpkgs $after)"
   else
     ensure_identity
     local msg="flake.lock: nixpkgs $before → $after"
     [ "$before" = "$after" ] && msg="flake.lock: update"
     [ -n "$XPRISM_MOVED" ] && msg="$msg;$XPRISM_MOVED"
-    g commit -q -m "$msg" -- flake.lock flake.nix
+    [ -n "$NEXOPASS_MOVED" ] && msg="$msg;$NEXOPASS_MOVED"
+    g commit -q -m "$msg" -- flake.lock flake.nix "$NEXOPASS"
     ok "Packages updated: nixpkgs $before → $after"
   fi
   return 0
@@ -322,7 +364,7 @@ status_box() {
 usage() {
   cat <<'EOF'
 nexo-update                     menu
-nexo-update --full   [when]     latest config from GitHub + newest packages
+nexo-update --full   [when]     latest config from GitHub + newest packages + Flatpaks
 nexo-update --config [when]     latest config from GitHub, same packages
 nexo-update --local  [when]     rebuild what's in /etc/nixos now
 nexo-update --undo              back to the previous system
@@ -350,7 +392,7 @@ if [ -z "$MODE" ]; then
   clear
   status_box
   choices=(
-    "⬆  Full update     latest config + newest packages"
+    "⬆  Full update     latest config + newest packages + Flatpaks"
     "⟳  Config only     latest config from GitHub, same package versions"
     "▶  Apply local     rebuild what's in $FLAKE now, nothing downloaded"
     "↶  Undo            go back to the previous system"
@@ -388,6 +430,7 @@ esac
 
 build
 if ! show_changes && [ "$WHEN" != boot ]; then
+  if [ "$MODE" = full ] && [ "$WHEN" != build ]; then update_flatpaks; fi
   push
   exit 0
 fi
@@ -397,6 +440,7 @@ if [ "$WHEN" = build ]; then
 fi
 ask "Apply it ($([ "$WHEN" = switch ] && echo now || echo at next boot))?" || { info "Not applied."; exit 0; }
 apply "$WHEN"
+if [ "$MODE" = full ]; then update_flatpaks; fi
 push
 if [ "$WHEN" = boot ] && ! $YES && gum confirm --default=false "Reboot now?"; then
   systemctl reboot
