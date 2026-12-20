@@ -122,6 +122,22 @@ in
   services.xserver.desktopManager.xfce.enableScreensaver = false;
   services.xscreensaver.enable = true;
 
+  # Gamepad input isn't keyboard/mouse activity to X, so xfce4-power-manager
+  # turned the screen off (and XScreenSaver started) mid-game while only the
+  # controller was used. joystickwake watches gamepads and resets the idle
+  # timer (xset s reset, dpms force on, xscreensaver-command -deactivate).
+  systemd.user.services.joystickwake = {
+    description = "Keep the screen awake while a gamepad is used";
+    wantedBy = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+    after = [ "graphical-session-pre.target" ];
+    path = with pkgs; [ xset xscreensaver ];
+    serviceConfig = {
+      ExecStart = "${pkgs.joystickwake}/bin/joystickwake";
+      Restart = "on-failure";
+    };
+  };
+
   services.xserver.xkb = {
     layout = "pl";
     variant = "";
