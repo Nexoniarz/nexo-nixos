@@ -26,16 +26,16 @@
     "xprism": {
       "flake": false,
       "locked": {
-        "lastModified": 1797435602,
-        "narHash": "sha256-HKpKIh/P7UZabFu719rh6g14x4qeuA5BoRj/CD7c7Fw=",
+        "lastModified": 1797891181,
+        "narHash": "sha256-uY/CNhcdFcqpNFeHEvh1PfPjY1mWoCuJpwpDgo12A44=",
         "owner": "XPrismOrg",
         "repo": "xserver",
-        "rev": "04e50b40a2427f0894864e5f570d449f4751b68e",
+        "rev": "cc8fc9cba91a308d6abed2cdab2781e739e76941",
         "type": "github"
       },
       "original": {
         "owner": "XPrismOrg",
-        "ref": "v26.12.05.01",
+        "ref": "v26.12.06",
         "repo": "xserver",
         "type": "github"
       }
