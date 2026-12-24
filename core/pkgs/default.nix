@@ -1,5 +1,6 @@
 # Everything built from source or from a release download, as packages in
-# `pkgs`: pkgs.xprism, pkgs.xprism-control, pkgs.wx11, pkgs.nexopass-gui.
+# `pkgs`: pkgs.xprism, pkgs.xprism-control, pkgs.wx11, pkgs.nexopass-gui,
+# pkgs.g502-hub.
 #
 # XPrism and XPrism Control come from the flake inputs of the same names
 # (../../flake.nix), at their newest release tags. NexoPass is a release
@@ -24,6 +25,7 @@ in
       xprism-control = final.callPackage ./xprism-control { release = release inputs.xprism-control; };
       wx11 = final.callPackage ./wx11 { };
       nexopass-gui = final.callPackage ./nexopass-gui { };
+      g502-hub = final.callPackage ./g502-hub { };
 
     })
   ];

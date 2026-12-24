@@ -1,9 +1,15 @@
-{ ... }:
+{ pkgs, ... }:
 
 {
   hardware.opentabletdriver.enable = true;
   hardware.uinput.enable = true;
   boot.kernelModules = [ "uinput" ];
+
+  # Logitech G502 mice: DPI, buttons, lighting, macros. The package's udev rule
+  # lets the logged-in user configure the mouse. Don't enable ratbagd (Piper)
+  # next to it: it overwrites the mouse's G-Shift layer.
+  environment.systemPackages = [ pkgs.g502-hub ];
+  services.udev.packages = [ pkgs.g502-hub ];
 
   services.blueman.enable = true;
 
