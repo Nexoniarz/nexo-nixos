@@ -200,6 +200,7 @@ nexo-detect-os --print  # what's found; nexo-update refreshes it automatically
 
 - `vault-toggle`: mount or unmount the encrypted vault (`VAULT_VOLUME`, `--init`)
 - `strip-metadata PATH`: preview/strip media metadata (`--apply`, `--reset-times`)
+- **G502 Hub** (`g502hub-gui`, CLI `g502hub`): DPI, buttons, lighting and macros for Logitech G502 mice
 - `nvidia-offload <cmd>`: run on the NVIDIA GPU (PC, laptop). With `steamOffload` (PC), Steam, Prism Launcher,
   osu!lazer, Sober, Cordial, Vinegar, Epic Games and Bottles do this by themselves; add others in `core/apps/games.nix`
 
