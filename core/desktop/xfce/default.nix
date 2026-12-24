@@ -63,6 +63,13 @@ let
     # XPrism has no compositor of its own: xfwm4 draws shadows and
     # transparency
     setting xfwm4 /general/use_compositing bool true
+
+    # The wireless mouse's battery in the panel. Added once, on the first login
+    # with such a mouse; remove it from the panel and it stays away.
+    battery="''${XDG_CONFIG_HOME:-$HOME/.config}/xprism/mouse-battery-panel-done"
+    if [ ! -e "$battery" ] && nexo-mouse-battery >/dev/null 2>&1 && nexo-mouse-battery add-to-panel; then
+      mkdir -p "$(dirname "$battery")" && touch "$battery"
+    fi
     [ -e "$done" ] && exit 0
 
     # Windows, KDE-style: Super+drag moves (Super+right-drag resizes)
@@ -138,6 +145,18 @@ in
     };
   };
 
+  # Popups when the wireless mouse's battery is low, almost empty or full.
+  systemd.user.services.nexo-mouse-battery = {
+    description = "Wireless mouse battery popups";
+    wantedBy = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+    after = [ "graphical-session-pre.target" ];
+    serviceConfig = {
+      ExecStart = "/run/current-system/sw/bin/nexo-mouse-battery watch";
+      Restart = "on-failure";
+    };
+  };
+
   services.xserver.xkb = {
     layout = "pl";
     variant = "";
@@ -152,6 +171,7 @@ in
   environment.systemPackages = with pkgs; [
     xfce4-whiskermenu-plugin   # searchable app menu
     xfce4-pulseaudio-plugin    # volume in the panel
+    xfce4-genmon-plugin        # mouse battery in the panel (nexo-mouse-battery)
     kdePackages.spectacle      # screenshots (KDE's tool, works on X11)
     kdePackages.qqc2-desktop-style   # Qt Quick style for KDE apps (Spectacle)
     xfce4-taskmanager

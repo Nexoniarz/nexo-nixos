@@ -18,6 +18,7 @@ in
     (tool "nexo-detect-os" [ coreutils util-linux findutils gnused jq git ])
     (tool "nexo-secureboot" [ coreutils util-linux gawk jq sbctl systemd e2fsprogs ])
     (tool "nexo-rebuild" [ coreutils inetutils ])
+    (tool "nexo-mouse-battery" [ coreutils gawk gnugrep libnotify xfconf ])
     (tool "nexo-accounts" [ coreutils gawk gnugrep jq gum git shadow getent inetutils ])
     # The live build screen (and Dependency Dash) from the installer.
     (pkgs.writeShellScriptBin "nexo-update" ''
