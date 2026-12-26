@@ -68,11 +68,35 @@ let
           fi
         done
       fi
+      if [ -z "$pci_device" ]; then
+        # No iGPU (disabled in UEFI): drive the desktop from the GPU the
+        # monitor is plugged into, through modesetting on its DRM driver
+        # (nvidia-drm needs hardware.nvidia.modesetting, which is on).
+        # Without this the server never started: a black screen.
+        for dev in /sys/bus/pci/devices/*; do
+          [[ "$(<"$dev/class")" == 0x03* ]] || continue
+          for status in "$dev"/drm/card*/card*-*/status; do
+            if [ "$(<"$status")" = connected ]; then
+              pci_device=$dev; break 2
+            fi
+          done 2>/dev/null
+        done
+        if [ -z "$pci_device" ]; then
+          # no monitor seen yet: the first display GPU with a DRM driver
+          for dev in /sys/bus/pci/devices/*; do
+            if [[ "$(<"$dev/class")" == 0x03* ]] && [ -d "$dev/drm" ]; then
+              pci_device=$dev; break
+            fi
+          done
+        fi
+        [ -n "$pci_device" ] &&
+          echo "xprism-start: ${igpu.vendor} iGPU not found, using ''${pci_device##*/} for the display" >&2
+      fi
       if [ -n "$pci_device" ]; then
         bdf=''${pci_device##*/}
         printf -v bus_id 'PCI:%d:%d:%d' "$((16#''${bdf:5:2}))" "$((16#''${bdf:8:2}))" "$((16#''${bdf:11:1}))"
       else
-        echo "xprism-start: ${igpu.vendor} display GPU not found; enable integrated graphics in UEFI" >&2
+        echo "xprism-start: no display GPU found" >&2
         exit 1
       fi
       xorg_conf=/run/xprism/xorg-''${display#:}.conf
