@@ -30,7 +30,7 @@
         "narHash": "sha256-DVcpCZzvSlozNov3ymVg243mDahsCgPNGJwPSKKnuyQ=",
         "owner": "XPrismOrg",
         "repo": "xserver",
-        "rev": "4ebe4320da52c76b178820420f9c568ed89a1f17",
+        "rev": "820306cb2fca3e2eeeed00f35d8a289d101c84a4",
         "type": "github"
       },
       "original": {
@@ -47,7 +47,7 @@
         "narHash": "sha256-wg0//VIxre5n4nH7DMy/1bAnjPN+7qqWW6uXAmFzdyc=",
         "owner": "XPrismOrg",
         "repo": "xprism-control",
-        "rev": "35f54ca61caa83668f075add279a6e9149da5be8",
+        "rev": "84bbd6b03c3035c52c35dffc4f2e03e1019c3d86",
         "type": "github"
       },
       "original": {
