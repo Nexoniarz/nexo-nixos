@@ -2,11 +2,11 @@
   "nodes": {
     "nixpkgs": {
       "locked": {
-        "lastModified": 1797808816,
-        "narHash": "sha256-vJFigjmXHH8iHNqF5rExgZeRZktXNgyxaGLo+jFnY28=",
+        "lastModified": 1797992934,
+        "narHash": "sha256-87L3IbZXHiTMm++tTFFuX8MmiGxnsxYRj16TOZ4z6iw=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "1fbe61b5b2777efca71359c92e61e1a638760997",
+        "rev": "a70507a5bf7d2cf17e49402ec3da4471a4d2867d",
         "type": "github"
       },
       "original": {
@@ -26,16 +26,16 @@
     "xprism": {
       "flake": false,
       "locked": {
-        "lastModified": 1797891181,
-        "narHash": "sha256-uY/CNhcdFcqpNFeHEvh1PfPjY1mWoCuJpwpDgo12A44=",
+        "lastModified": 1798156101,
+        "narHash": "sha256-DVcpCZzvSlozNov3ymVg243mDahsCgPNGJwPSKKnuyQ=",
         "owner": "XPrismOrg",
         "repo": "xserver",
-        "rev": "cc8fc9cba91a308d6abed2cdab2781e739e76941",
+        "rev": "4ebe4320da52c76b178820420f9c568ed89a1f17",
         "type": "github"
       },
       "original": {
         "owner": "XPrismOrg",
-        "ref": "v26.12.06",
+        "ref": "v26.12.06.01",
         "repo": "xserver",
         "type": "github"
       }
