@@ -210,9 +210,9 @@ update_nexopass() {
     return 0
   fi
   if [ "$new" = "$cur" ]; then ok "NexoPass is the newest release"; return 0; fi
-  # Fails when the tag has no Linux jar (yet): keep the current version then.
+  # Fails when the tag has no .deb (yet): keep the current version then.
   hash=$(nix --extra-experimental-features "nix-command flakes" store prefetch-file --json \
-    "https://github.com/Nexoniarz/NexoPass/releases/download/v$new/NexoPass-$new-linux.jar" 2>> "$LOG" | jq -r .hash) || hash=""
+    "https://github.com/Nexoniarz/NexoPass/releases/download/v$new/nexopass-gui_${new}_amd64.deb" 2>> "$LOG" | jq -r .hash) || hash=""
   if [ -z "$hash" ]; then
     warn "NexoPass $new has no Linux download yet; keeping $cur"
     return 0

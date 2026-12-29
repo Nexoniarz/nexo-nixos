@@ -1,55 +1,62 @@
-# NexoPass window (https://github.com/Nexoniarz/NexoPass), fetched from its
-# GitHub release and run with Java 17. Data lives in
-# ~/.local/share/nexopass/ (accounts, site lists, app password).
+# NexoPass window (https://github.com/Nexoniarz/NexoPass): the program from
+# the .deb of its GitHub release, linked to the libraries of nixpkgs. Data
+# lives in ~/.local/share/nexopass/ (accounts, site lists, app password).
 #
 # release.json holds the version and hash; `nexo-update --full` moves it to
 # the newest release.
 {
   lib,
-  runCommand,
+  stdenv,
   fetchurl,
-  makeWrapper,
-  makeDesktopItem,
-  jdk17,
-  libGL,
-  libx11,
-  libxext,
-  libxrender,
-  libxtst,
-  libxi,
-  libxrandr,
-  libxcursor,
+  autoPatchelfHook,
+  dpkg,
+  cairo,
+  curl,
+  dbus,
   fontconfig,
-  freetype,
+  glib,
+  libx11,
+  libxcursor,
+  libxext,
+  libxfixes,
+  libxi,
+  libxinerama,
+  libxkbcommon,
+  pango,
+  wayland,
+  zlib,
 }:
 
 let
   release = lib.importJSON ./release.json;
+in
+stdenv.mkDerivation {
+  pname = "nexopass-gui";
   inherit (release) version;
 
-  jar = fetchurl {
-    url = "https://github.com/Nexoniarz/NexoPass/releases/download/v${version}/NexoPass-${version}-linux.jar";
+  src = fetchurl {
+    url = "https://github.com/Nexoniarz/NexoPass/releases/download/v${release.version}/nexopass-gui_${release.version}_amd64.deb";
     inherit (release) hash;
   };
 
-  libs = [ libGL libx11 libxext libxrender libxtst libxi libxrandr libxcursor fontconfig freetype ];
+  nativeBuildInputs = [ autoPatchelfHook dpkg ];
+  buildInputs = [
+    cairo curl dbus fontconfig glib libx11 libxcursor libxext libxfixes libxi
+    libxinerama libxkbcommon pango stdenv.cc.cc.lib wayland zlib
+  ];
 
-  desktopItem = makeDesktopItem {
-    name = "nexopass";
-    desktopName = "NexoPass";
-    comment = "Passwords derived from a master";
-    exec = "nexopass-gui";
-    icon = "nexopass";
-    categories = [ "Utility" "Security" ];
+  installPhase = ''
+    runHook preInstall
+    mkdir -p $out
+    cp -r usr/bin usr/share $out/
+    runHook postInstall
+  '';
+
+  meta = {
+    description = "Passwords made from a master, nothing stored in plain text";
+    homepage = "https://github.com/Nexoniarz/NexoPass";
+    license = lib.licenses.asl20;
+    platforms = [ "x86_64-linux" ];
+    mainProgram = "nexopass-gui";
   };
-in
-runCommand "nexopass-gui-${version}" {
-  nativeBuildInputs = [ makeWrapper ];
-  meta.mainProgram = "nexopass-gui";
-} ''
-  makeWrapper ${jdk17}/bin/java $out/bin/nexopass-gui \
-    --add-flags "-Xmx1g -jar ${jar}" \
-    --prefix LD_LIBRARY_PATH : /run/opengl-driver/lib:${lib.makeLibraryPath libs}
-  install -Dm644 ${./nexopass.png} $out/share/icons/hicolor/512x512/apps/nexopass.png
-  install -Dm644 ${desktopItem}/share/applications/nexopass.desktop $out/share/applications/nexopass.desktop
-''
+}
