@@ -28,7 +28,24 @@
   # (A uaccess tag does not work here: extraRules run after 73-seat-late.)
   services.udev.extraRules = ''
     SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02ad|02ae|02b0", GROUP="plugdev", MODE="0660"
+
+    # Goodram SSD (LUKS2 and the Btrfs inside): let the logged-in user unlock
+    # and mount it from the file manager without the admin password.
+    SUBSYSTEM=="block", ENV{ID_FS_UUID}=="b0fbc615-a609-449e-824a-19cb3f190c22|e67701ea-ccdf-433a-a106-bba30a50e9e3", ENV{UDISKS_SYSTEM}="0"
   '';
+
+  # Goodram CX400 1 TB: LUKS2 > Btrfs. Opened on demand with its passphrase.
+  # No key file here: the system disk is not encrypted, so one would defeat
+  # the encryption. noauto + nofail: boot never waits for this disk.
+  fileSystems."/mnt/goodram" = {
+    device = "/dev/disk/by-uuid/e67701ea-ccdf-433a-a106-bba30a50e9e3";
+    fsType = "btrfs";
+    options = [
+      "noauto" "nofail" "user" "exec"   # "user" implies noexec, so undo it
+      "noatime" "compress=zstd:1"
+      "x-gvfs-show" "x-gvfs-name=Goodram"
+    ];
+  };
 
   system.stateVersion = lib.mkDefault "26.11";
 }
