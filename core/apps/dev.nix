@@ -12,6 +12,7 @@
     go
     claude-code
     codex
+    godot_4_7   # pinned to one minor version, projects are converted on upgrade
   ];
 
   environment.systemPackages = with pkgs; [
