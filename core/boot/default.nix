@@ -93,6 +93,8 @@ in
   # TPM2 unlock of LUKS in the (systemd) initrd.
   boot.initrd.systemd.tpm2.enable = true;
   security.tpm2.enable = true;
+  # The user may use the chip through /dev/tpmrm0 (NexoPass locks its masters to it).
+  users.users.${config.nexo.mainUser}.extraGroups = [ "tss" ];
 
   boot.plymouth = {
     enable = true;
