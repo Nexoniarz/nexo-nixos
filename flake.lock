@@ -8,11 +8,11 @@
         "novatoolkit": "novatoolkit"
       },
       "locked": {
-        "lastModified": 1798666334,
-        "narHash": "sha256-hh+5Oy+bksmLFyuSF+E+ijVMDwjXDmxKEpzxzTgqyVs=",
+        "lastModified": 1798674237,
+        "narHash": "sha256-6FLK64CP4471cUsnoQvQGfZzPzMzaYv6zrl0wTZBGaQ=",
         "owner": "Nexoniarz",
         "repo": "NexoDesktopEnvironment",
-        "rev": "dafe9db117070197a00036a9fc7e8db61eb194fd",
+        "rev": "50f0aa632ece182c6996ec7d1273c9eec8410d57",
         "type": "github"
       },
       "original": {
@@ -40,11 +40,11 @@
     "novatoolkit": {
       "flake": false,
       "locked": {
-        "lastModified": 1798665651,
-        "narHash": "sha256-qJDx6Wl30UDMXB4Lgc5kYgFcaEk6DOLs2tEEcYy/aFM=",
+        "lastModified": 1798672463,
+        "narHash": "sha256-MpbOIlCSKecPz4eX4y1RtAFZ7A9lJllK4c8pHKDszTY=",
         "owner": "Nexoniarz",
         "repo": "novatoolkit",
-        "rev": "d9bc03134afc54f8e5c6c11c6d56e007e4f29bef",
+        "rev": "f400cd6cd2253688c8e24c0f332514fbdd50b256",
         "type": "github"
       },
       "original": {
