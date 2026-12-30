@@ -34,4 +34,8 @@
 
   services.udisks2.enable = true;   # mounting from the file manager
   services.lvm.enable = true;
+
+  # GParted starts itself as root through pkexec, which NixOS no longer makes
+  # setuid unless asked to: without this it ends before its window appears.
+  security.polkit.enablePkexecWrapper = true;
 }
