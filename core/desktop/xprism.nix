@@ -169,6 +169,26 @@ in
   # `Xorg` and `X` in PATH are XPrism's, not stock Xorg's.
   services.xserver.excludePackages = [ pkgs.xorg-server pkgs.xterm ];
 
+  # A Wayland display inside the X11 session, for what has no X11 side, such
+  # as Waydroid: WX11 shows it as ordinary windows. The name is the one that
+  # programs look for by themselves.
+  systemd.user.services.wx11 = {
+    description = "WX11: Wayland applications as X11 windows";
+    partOf = [ "graphical-session.target" ];
+    after = [ "graphical-session.target" ];
+    wantedBy = [ "graphical-session.target" ];
+    unitConfig.ConditionEnvironment = [ "DISPLAY" "!WAYLAND_DISPLAY" ];
+    serviceConfig = {
+      ExecStart = "${lib.getExe pkgs.wx11} --socket wayland-0";
+      Restart = "on-failure";
+      RestartSec = 2;
+      Slice = "session.slice";
+    };
+  };
+  # WAYLAND_DISPLAY stays unset, so the others keep to X11. GTK would try
+  # wayland-0 all the same, and before X11, so it is told the order.
+  environment.sessionVariables.GDK_BACKEND = "x11,wayland";
+
   environment.systemPackages = with pkgs; [
     xprism              # Xorg, Xvfb, xns-listen, xprism-permission-agent
     pkgs.xprism-control # xprism-control-panel (window) and xprismctl

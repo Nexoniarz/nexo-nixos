@@ -12,7 +12,7 @@
   programs.virt-manager.enable = true;
 
   # Waydroid: Android in a container. On XPrism its window comes through
-  # WX11 (run wx11, then waydroid with its WAYLAND_DISPLAY).
+  # WX11, which the session starts (../desktop/xprism.nix).
   virtualisation.waydroid.enable = true;
   environment.systemPackages = [ pkgs.qemu ];
   users.users.${config.nexo.mainUser}.extraGroups = [ "libvirtd" ];
