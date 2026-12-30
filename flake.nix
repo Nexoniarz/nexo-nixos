@@ -10,6 +10,11 @@
       url = "github:XPrismOrg/xserver/v26.12.07.01";
       flake = false;
     };
+    # The desktop. It has no releases yet; flake.lock pins the commit.
+    nde = {
+      url = "github:Nexoniarz/NexoDesktopEnvironment";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     xprism-control = {
       url = "github:XPrismOrg/xprism-control/v26.12.01";
       flake = false;

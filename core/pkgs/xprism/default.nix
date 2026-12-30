@@ -23,7 +23,7 @@ xorg-server.overrideAttrs (old: rec {
 
   # Only the servers in use: Xorg (the desktop) and Xvfb (headless).
   # XPrism's own defaults cover the rest (Xnamespace, no logind:
-  # LightDM starts the server as root).
+  # The login manager starts the server as root).
   mesonFlags = [
     "-Dxorg=true"
     "-Dxvfb=true"

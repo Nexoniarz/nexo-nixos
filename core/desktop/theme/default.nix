@@ -1,15 +1,6 @@
 { pkgs }:
 
 {
-  gtk = {
-    package = pkgs.catppuccin-gtk.override {
-      variant = "mocha";
-      accents = [ "blue" ];
-      size = "standard";
-      tweaks = [ ];
-    };
-    name = "catppuccin-mocha-blue-standard+default";
-  };
   icons = {
     package = pkgs.runCommand "colloid-dark-icons" { } ''
       mkdir -p "$out/share/icons"

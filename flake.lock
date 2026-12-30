@@ -1,5 +1,26 @@
 {
   "nodes": {
+    "nde": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "novatoolkit": "novatoolkit"
+      },
+      "locked": {
+        "lastModified": 1798650273,
+        "narHash": "sha256-OaaGqXEdQ+uFlzZ2578kVRBQkwzeLMUK9YqXCJV85Q8=",
+        "owner": "Nexoniarz",
+        "repo": "NexoDesktopEnvironment",
+        "rev": "00786e6fa0a96bafbf27b1191b3344a5ec96e1a8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Nexoniarz",
+        "repo": "NexoDesktopEnvironment",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1798525466,
@@ -16,8 +37,25 @@
         "type": "github"
       }
     },
+    "novatoolkit": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798646286,
+        "narHash": "sha256-h+J8xCk9FKCm7iEbyAR4lz4+s88GIz3bpfQq5jdH420=",
+        "owner": "Nexoniarz",
+        "repo": "novatoolkit",
+        "rev": "b8be9bb96c94cbe84c02816275513644c9c05746",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Nexoniarz",
+        "repo": "novatoolkit",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
+        "nde": "nde",
         "nixpkgs": "nixpkgs",
         "xprism": "xprism",
         "xprism-control": "xprism-control"

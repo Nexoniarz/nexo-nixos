@@ -1,13 +1,13 @@
 { config, lib, pkgs, ... }:
 
-# XPrism as the X server for the whole desktop (LightDM's greeter and the Xfce
-# session). The package itself is in ../pkgs/xprism.
+# XPrism as the X server for the whole desktop (NexoLogin's login screen and
+# the NDE session). The package itself is in ../pkgs/xprism.
 #
 # XPrism's driver ABI is newer than stock Xorg's, so drivers built for stock
 # Xorg don't load. The input drivers are rebuilt against XPrism here, and the
 # iGPU uses modesetting (built into XPrism) instead of xf86-video-amdgpu.
 #
-# If XPrism ever fails to start, LightDM shows a black screen: switch to a TTY
+# If XPrism ever fails to start, the screen stays black: switch to a TTY
 # with Ctrl+Alt+F3, or pick the previous generation in Limine.
 let
   inherit (config.nexo.graphics) igpu nvidia;
@@ -25,14 +25,14 @@ let
 
   # XPrism's namespaces (X-NAMESPACE, what XPrism Control manages) are only on
   # when the server starts with -namespace <file>. A client whose cookie isn't
-  # in that file lands in the anonymous, confined namespace, and LightDM
+  # in that file lands in the anonymous, confined namespace, and NexoLogin
   # makes a new cookie for every server start, so this wrapper reads it from
-  # the -auth file LightDM passes and writes it in as the root namespace's.
+  # the -auth file NexoLogin passes and writes it in as the root namespace's.
   # The session gets the same cookie, so the desktop is unconfined. Without
   # a cookie it starts XPrism without namespaces rather than lock everyone out.
   xprismStart = pkgs.writeShellScript "xprism-start" ''
     auth=""
-    display=":0"
+    display=""
     prev=""
     config_index=-1
     args=("$@")
@@ -44,9 +44,18 @@ let
       prev=$arg
     done
 
-    conf=/run/xprism/namespaces-''${display#:}.conf
+    # With several people logged in there are several servers, and each finds
+    # its display itself: their files have the name of NexoLogin's cookie file.
+    name=''${display#:}
+    [ -n "$name" ] || name=''${auth##*/}
+    [ -n "$name" ] || name=0
+    conf=/run/xprism/namespaces-$name.conf
     ${pkgs.coreutils}/bin/mkdir -p -m 700 /run/xprism
     umask 077
+    for old in /run/xprism/*-auth-*.conf; do  # of servers that are gone
+      cookie=''${old##*-auth-}
+      [ -e "/run/nexo-login/auth-''${cookie%.conf}" ] || ${pkgs.coreutils}/bin/rm -f "$old"
+    done
     if [ -n "$auth" ]; then
       ${pkgs.xauth}/bin/xauth -f "$auth" list 2>/dev/null |
         ${pkgs.gawk}/bin/awk '$2 == "MIT-MAGIC-COOKIE-1" { print "auth MIT-MAGIC-COOKIE-1 " $3 }' |
@@ -55,7 +64,7 @@ let
       : > "$conf"
     fi
 
-    # Resolve the display GPU's bus ID every time LightDM starts the X server.
+    # Resolve the display GPU's bus ID every time NexoLogin starts the X server.
     if (( config_index >= 0 )); then
       bus_id=""
       pci_device=/sys/bus/pci/devices/${igpu.pciAddress}
@@ -99,7 +108,7 @@ let
         echo "xprism-start: no display GPU found" >&2
         exit 1
       fi
-      xorg_conf=/run/xprism/xorg-''${display#:}.conf
+      xorg_conf=/run/xprism/xorg-$name.conf
       ${pkgs.gnused}/bin/sed "s/@IGPU_BUS_ID@/$bus_id/g" "''${args[config_index]}" > "$xorg_conf" || exit
       args[config_index]=$xorg_conf
     fi

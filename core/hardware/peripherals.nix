@@ -5,8 +5,6 @@
   hardware.uinput.enable = true;
   boot.kernelModules = [ "uinput" ];
 
-  services.blueman.enable = true;
-
   hardware.bluetooth = {
     enable = true;
     powerOnBoot = true;

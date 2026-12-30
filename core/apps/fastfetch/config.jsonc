@@ -137,7 +137,7 @@
       "type": "command",
       "key": "Icons",
       "keyColor": "38;2;148;226;213",
-      "text": "theme=$(xfconf-query -c xsettings -p /Net/IconThemeName 2>/dev/null); if [ -n \"$theme\" ]; then printf \"%s\" \"$theme\"; else printf \"Not detected (no Xfce session)\"; fi"
+      "text": "conf=${XDG_CONFIG_HOME:-$HOME/.config}; theme=$(sed -n 's/^icon-theme=//p' \"$conf/nexo/settings.conf\" 2>/dev/null | tail -n 1); [ -n \"$theme\" ] || theme=$(sed -n 's/^gtk-icon-theme-name=//p' \"$conf/gtk-3.0/settings.ini\" /etc/xdg/gtk-3.0/settings.ini 2>/dev/null | head -n 1); printf \"%s\" \"${theme:-Not detected}\""
     },
     {
       "type": "cursor",

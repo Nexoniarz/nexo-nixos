@@ -54,9 +54,7 @@
     # Everyday Qt applications. Keep specialized tools where needed.
     kdePackages.kate     # text editor
     kdePackages.okular                # PDF, DjVu, EPUB, comics
-    kdePackages.gwenview               # images: viewer and editor
     strawberry             # music
-    qalculate-qt        # calculator
     libreoffice-qt       # Qt build
     lmstudio
     nexopass-gui

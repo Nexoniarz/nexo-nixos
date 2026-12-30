@@ -3,14 +3,7 @@
 {
   # GIO picks the terminal from here for "Open Terminal" style actions.
   environment.etc."xdg/xdg-terminals.list".text = ''
-    xfce4-terminal.desktop
-  '';
-
-  # Xfce launchers (browser, file manager and terminal).
-  environment.etc."xdg/xfce4/helpers.rc".text = ''
-    WebBrowser=firefox
-    FileManager=Thunar
-    TerminalEmulator=xfce4-terminal
+    org.nexodesktop.Terminal.desktop
   '';
 
   # System-level fallbacks. Per the XDG spec these are only consulted for a
@@ -92,7 +85,7 @@
     in
     ''
       [Default Applications]
-      inode/directory=thunar.desktop;org.xfce.Thunar.desktop;
+      inode/directory=org.nexodesktop.Files.desktop;
       image/x-xcf=org.gimp.GIMP.desktop;gimp.desktop;
       image/x-psd=org.kde.krita.desktop;
       application/x-krita=org.kde.krita.desktop;
@@ -101,7 +94,7 @@
       ${lib.concatMapStringsSep "\n" (line "libreoffice-writer.desktop") writerMimes}
       ${lib.concatMapStringsSep "\n" (line "libreoffice-calc.desktop") calcMimes}
       ${lib.concatMapStringsSep "\n" (line "libreoffice-impress.desktop") impressMimes}
-      ${lib.concatMapStringsSep "\n" (line "org.kde.gwenview.desktop") imageMimes}
+      ${lib.concatMapStringsSep "\n" (line "org.nexodesktop.Viewer.desktop") imageMimes}
       ${lib.concatMapStringsSep "\n" (line "org.kde.ark.desktop") arkMimes}
       ${lib.concatMapStringsSep "\n" (line "org.kde.okular.desktop") documentMimes}
       ${lib.concatMapStringsSep "\n" (line "vlc.desktop") vlcMimes}

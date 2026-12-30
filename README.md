@@ -15,7 +15,7 @@ One NixOS configuration for all my machines, plus a TUI installer.
   Optional **LUKS2 + TPM2 unlock** (PCR 7).
 - **Kernel/GPU:** the plain NixOS kernel (`linuxPackages_latest`), and **NVIDIA Open from nixpkgs**
   where there is an NVIDIA card. eacnix (the Fedora shim and GRUB, the Bazzite kernel and Fedora-signed NVIDIA) is gone.
-- **Desktop:** XPrism (X11), Xfce, LightDM with Slick Greeter, Catppuccin Mocha, Colloid, Bibata
+- **Desktop:** XPrism (X11), [NDE](https://github.com/Nexoniarz/NexoDesktopEnvironment), NexoLogin, Colloid, Bibata
 - PipeWire, Bluetooth, Steam, QEMU/KVM, Flatpak, zram, Btrfs scrubbing, SSH between my machines
 
 ## Layout
@@ -200,7 +200,7 @@ nexo-detect-os --print  # what's found; nexo-update refreshes it automatically
 
 - `vault-toggle`: mount or unmount the encrypted vault (`VAULT_VOLUME`, `--init`)
 - `strip-metadata PATH`: preview/strip media metadata (`--apply`, `--reset-times`)
-- `nexo-mouse-battery`: the wireless Logitech mouse's battery. It's also in the Xfce panel, with popups at 20%, 10% and when full
+- `nexo-mouse-battery`: the wireless Logitech mouse's battery. Popups at 20%, 10% and when full
 - `nvidia-offload <cmd>`: run on the NVIDIA GPU (PC, laptop). With `steamOffload` (PC), Steam, Prism Launcher,
   osu!lazer, Sober, Cordial, Vinegar, Epic Games and Bottles do this by themselves; add others in `core/apps/games.nix`
 

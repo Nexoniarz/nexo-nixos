@@ -1,7 +1,7 @@
 {
   imports = [
     ./xprism.nix
-    ./xfce
+    ./nde.nix
     ./login.nix
     ./fonts.nix
     ./default-apps.nix

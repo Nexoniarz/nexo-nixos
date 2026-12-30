@@ -119,7 +119,7 @@ ask_password() { # prompt -> stdout
 
 valid_name() {
   [[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { err "Use lowercase letters, digits, - and _ (max 32), starting with a letter."; return 1; }
-  case $1 in root|nobody|daemon|bin|sys|nixbld|messagebus|systemd-*|sshd|polkituser|lightdm)
+  case $1 in root|nobody|daemon|bin|sys|nixbld|messagebus|systemd-*|sshd|polkituser|lightdm|nexo-greeter)
     err "'$1' is a system name."; return 1 ;;
   esac
   if [ "$(jq -r --arg u "$1" '.users | has($u)' <<<"$json")" = true ]; then
