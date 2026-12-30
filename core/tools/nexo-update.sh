@@ -172,9 +172,10 @@ pull() {
 lock_date() { jq -r '.nodes.nixpkgs.locked.lastModified // 0' "$FLAKE/flake.lock" | xargs -I{} date -d @{} +%F; }
 
 # XPrism's flake inputs point at a release tag; move each to the newest one.
+# vYY.MM.NN[.PP], or a New Year release such as v26.12.2027.
 newest_tag() { # owner/repo
   git ls-remote --tags --refs "https://github.com/$1.git" 2>/dev/null |
-    sed 's|.*refs/tags/||' | grep -E '^v[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\.[0-9]{2})?$' |
+    sed 's|.*refs/tags/||' | grep -E '^v[0-9]{2}\.[0-9]{2}\.([0-9]{2}(\.[0-9]{2})?|20[0-9]{2})$' |
     sort -V | tail -n 1
 }
 
