@@ -186,8 +186,13 @@ in
     };
   };
   # WAYLAND_DISPLAY stays unset, so the others keep to X11. GTK would try
-  # wayland-0 all the same, and before X11, so it is told the order.
-  environment.sessionVariables.GDK_BACKEND = "x11,wayland";
+  # wayland-0 all the same, and before X11, so it is told the order. So would
+  # NTK, and NDE is made with it: on Wayland its taskbar and settings crash and
+  # its desktop is an ordinary window.
+  environment.sessionVariables = {
+    GDK_BACKEND = "x11,wayland";
+    NTK_BACKEND = "x11";
+  };
 
   environment.systemPackages = with pkgs; [
     xprism              # Xorg, Xvfb, xns-listen, xprism-permission-agent

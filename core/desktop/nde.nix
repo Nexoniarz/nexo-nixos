@@ -45,6 +45,10 @@ in
     };
   };
 
+  # NDE lists disks but doesn't start UDisks, which otherwise only runs once
+  # something asks for it: the disks were missing from NexoFiles and the desktop.
+  systemd.services.udisks2.wantedBy = [ "graphical.target" ];
+
   environment.systemPackages = [
     appearance.icons.package
     appearance.cursor.package
