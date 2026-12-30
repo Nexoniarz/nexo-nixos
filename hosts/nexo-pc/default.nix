@@ -21,6 +21,11 @@
     };
   };
 
+  # Text consoles (Ctrl+Alt+F1-F6) on the iGPU, which has the monitor: fb1.
+  # The kernel takes the RTX (fb0) as the primary card, so they were drawn
+  # where nobody sees them, and the last picture of the desktop stood still.
+  boot.kernelParams = [ "fbcon=map:1" ];
+
   # zvm_node as an Ollama server (apps look for it on 11434, e.g. Off Grid AI).
   nexo.remote.extraHomePorts = [ 11434 ];
 
