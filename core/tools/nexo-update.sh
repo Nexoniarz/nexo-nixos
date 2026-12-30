@@ -196,6 +196,34 @@ update_xprism() {
   return 0
 }
 
+# NDE follows its newest release like XPrism, and its main branch while it has none.
+NDE_REPO=Nexoniarz/NexoDesktopEnvironment
+nde_locked() { jq -r '.nodes.nde.locked.rev // empty' "$FLAKE/flake.lock"; }
+
+update_nde() {
+  local cur new before after
+  NDE_MOVED=""
+  grep -q "\"github:${NDE_REPO}[/\"]" "$FLAKE/flake.nix" || return 0
+  before=$(nde_locked)
+  cur=$(sed -n "s|.*\"github:$NDE_REPO/\(v[0-9.]*\)\".*|\1|p" "$FLAKE/flake.nix")
+  new=$(newest_tag "$NDE_REPO" || true)
+  if [ -n "$new" ] && [ "$new" != "$cur" ]; then
+    as_owner sed -i "s|\"github:${NDE_REPO}[^\"]*\"|\"github:$NDE_REPO/$new\"|" "$FLAKE/flake.nix"
+  fi
+  # --refresh: Nix would otherwise trust what it knew of the branch for up to an hour.
+  if ! as_owner nix --extra-experimental-features "nix-command flakes" flake update nde --refresh --flake "$FLAKE" >> "$LOG" 2>&1; then
+    g checkout -q -- flake.lock
+    [ "$new" = "$cur" ] || as_owner sed -i "s|\"github:${NDE_REPO}[^\"]*\"|\"github:$NDE_REPO${cur:+/$cur}\"|" "$FLAKE/flake.nix"
+    warn "Could not get the newest NDE; keeping ${cur:-${before:0:7}} (see $LOG)"
+    return 0
+  fi
+  after=$(nde_locked)
+  if [ "$before" = "$after" ]; then ok "NDE is the newest (${new:-${after:0:7}})"; return 0; fi
+  NDE_MOVED=" NDE ${cur:-${before:0:7}} → ${new:-${after:0:7}}"
+  ok "New$NDE_MOVED"
+  return 0
+}
+
 # NexoPass is a release download: release.json holds its version and hash.
 NEXOPASS=core/pkgs/nexopass-gui/release.json
 update_nexopass() {
@@ -240,6 +268,7 @@ update_packages() {
   local before after
   update_xprism
   update_nexopass
+  update_nde
   before=$(lock_date)
   as_owner nix --extra-experimental-features "nix-command flakes" flake update --flake "$FLAKE" 2>&1 | tail -n 3 >> "$LOG" ||
     die "nix flake update failed (see $LOG)."
@@ -252,6 +281,7 @@ update_packages() {
     [ "$before" = "$after" ] && msg="flake.lock: update"
     [ -n "$XPRISM_MOVED" ] && msg="$msg;$XPRISM_MOVED"
     [ -n "$NEXOPASS_MOVED" ] && msg="$msg;$NEXOPASS_MOVED"
+    [ -n "$NDE_MOVED" ] && msg="$msg;$NDE_MOVED"
     g commit -q -m "$msg" -- flake.lock flake.nix "$NEXOPASS"
     ok "Packages updated: nixpkgs $before → $after"
   fi

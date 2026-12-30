@@ -10,7 +10,8 @@
       url = "github:XPrismOrg/xserver/v26.12.07.01";
       flake = false;
     };
-    # The desktop. It has no releases yet; flake.lock pins the commit.
+    # The desktop. nexo-update moves it to the newest release, or to
+    # the newest commit while there are none; flake.lock pins it.
     nde = {
       url = "github:Nexoniarz/NexoDesktopEnvironment";
       inputs.nixpkgs.follows = "nixpkgs";
