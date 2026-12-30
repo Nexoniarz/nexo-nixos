@@ -182,13 +182,13 @@ newest_tag() { # owner/repo
 update_xprism() {
   local repo cur new moved=""
   for repo in XPrismOrg/xserver XPrismOrg/xprism-control; do
-    cur=$(sed -n "s|.*\"github:$repo/\(v[0-9.]*\)\".*|\1|p" "$FLAKE/flake.nix")
+    cur=$(sed -n "s#.*\"github:$repo\(/\|?ref=\)\(v[0-9.]*\)\".*#\2#p" "$FLAKE/flake.nix")
     [ -n "$cur" ] || continue
     new=$(newest_tag "$repo")
     if [ -z "$new" ]; then
       warn "Could not look up ${repo#*/}'s releases; keeping $cur"
-    elif [ "$new" != "$cur" ]; then
-      as_owner sed -i "s|\"github:$repo/$cur\"|\"github:$repo/$new\"|" "$FLAKE/flake.nix"
+    elif [ "$(printf '%s\n' "$cur" "$new" | sort -V | tail -n 1)" != "$cur" ]; then  # never back
+      as_owner sed -i "s#\"github:$repo\(/\|?ref=\)$cur\"#\"github:$repo/$new\"#" "$FLAKE/flake.nix"
       moved="$moved ${repo#*/} ${cur#v} → ${new#v},"
     fi
   done
