@@ -12,7 +12,6 @@
     powerOnBoot = true;
     settings = {
       General = {
-        Experimental = true;      # Battery level of connected devices
         FastConnectable = true;   # Faster reconnects, more power draw
         # Xbox pads forget the bond when used on another PC or console;
         # let them pair again without "Authentication Failed".
@@ -20,6 +19,13 @@
       };
       Policy = {
         AutoEnable = true;
+      };
+      # Xbox pads use Bluetooth LE and drop out with BlueZ's own intervals.
+      # In units of 1.25 ms: 8.75 to 11.25 ms.
+      LE = {
+        MinConnectionInterval = 7;
+        MaxConnectionInterval = 9;
+        ConnectionLatency = 0;
       };
     };
   };
