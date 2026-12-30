@@ -64,16 +64,16 @@
     "xprism": {
       "flake": false,
       "locked": {
-        "lastModified": 1798658720,
-        "narHash": "sha256-naN7Nob0K7T5c98y2F/ULbuqj/D/pmM3j3iV36ytGVQ=",
+        "lastModified": 1798653644,
+        "narHash": "sha256-VeS0B9X+zkQWfx644IJe+EmtXZrVOrsK3XccT+z+eFs=",
         "owner": "XPrismOrg",
         "repo": "xserver",
-        "rev": "c40b024ba1d47ff180346f1ce6710f643c0cb78f",
+        "rev": "bcd2b7b326952e0d7df3e091533f5dfa2a01d47d",
         "type": "github"
       },
       "original": {
         "owner": "XPrismOrg",
-        "ref": "v26.12.2027",
+        "ref": "v26.12.07.02",
         "repo": "xserver",
         "type": "github"
       }
