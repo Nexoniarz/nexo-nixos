@@ -26,6 +26,7 @@
     obs-studio
     lmms
     monero-gui
+    libresprite
 
     # Radio
     sdrpp
