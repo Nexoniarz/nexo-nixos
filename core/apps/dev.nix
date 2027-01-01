@@ -7,7 +7,9 @@
     cmake
     gnumake
     gcc
-    python3
+    # The docs build is broken in nixpkgs (Python 3.14.11): Sphinx looks for
+    # search_scorer.js relative to the wrong directory. Drop this once fixed.
+    (removeAttrs python3 [ "doc" ])
     openjdk25
     go
     claude-code
