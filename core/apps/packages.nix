@@ -27,6 +27,7 @@
     lmms
     monero-gui
     libresprite
+    kdenlive
 
     # Radio
     sdrpp
