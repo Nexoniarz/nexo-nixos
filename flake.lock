@@ -8,11 +8,11 @@
         "novatoolkit": "novatoolkit"
       },
       "locked": {
-        "lastModified": 1798725357,
-        "narHash": "sha256-L4XX9KXt9zoEbP8I5aXxtl4sqn62K+p+yv9wRRsod8w=",
+        "lastModified": 1798874277,
+        "narHash": "sha256-44BIBO7FuUH9HCsU/Te7sb/r8Vt9/CgzG5bGPXRNQF8=",
         "owner": "Nexoniarz",
         "repo": "NexoDesktopEnvironment",
-        "rev": "2dd816a642cb057fdf87e82e235bc3f4c8c33637",
+        "rev": "44b735e64641d0f231877cfda96c0b6a44986b74",
         "type": "github"
       },
       "original": {
