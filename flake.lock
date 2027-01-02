@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798879476,
-        "narHash": "sha256-CkDIC0lYAc3fVAt06c3Qnfc925F4zmVC26VCEGaTBcA=",
+        "lastModified": 1798886056,
+        "narHash": "sha256-FXTpGYIkkdihfzaacqI05gVhgRYiSCbbUeL4HX8dp9M=",
         "owner": "Nexoniarz",
         "repo": "NexoDesktopEnvironment",
-        "rev": "802128cf73fd8f2f463d1e88f27502e45235f6b6",
+        "rev": "db765f57d3c703d2afadab93d32cb555cffc5166",
         "type": "github"
       },
       "original": {
@@ -67,16 +67,16 @@
     "xprism": {
       "flake": false,
       "locked": {
-        "lastModified": 1798658720,
-        "narHash": "sha256-naN7Nob0K7T5c98y2F/ULbuqj/D/pmM3j3iV36ytGVQ=",
+        "lastModified": 1798880386,
+        "narHash": "sha256-Vu+f9mexMXPeeJXVmjBIKxUz+3I09y7X3ulPKvNp5HI=",
         "owner": "XPrismOrg",
         "repo": "xserver",
-        "rev": "c40b024ba1d47ff180346f1ce6710f643c0cb78f",
+        "rev": "0b7a138ca977104870ae0599c0fce02944de582f",
         "type": "github"
       },
       "original": {
         "owner": "XPrismOrg",
-        "ref": "v26.12.2027",
+        "ref": "v27.01.01",
         "repo": "xserver",
         "type": "github"
       }

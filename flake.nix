@@ -9,7 +9,7 @@
     xprism = {
       # ?ref=: a nexo-update from before New Year releases leaves this form
       # alone; it would go back to 26.12.07.02.
-      url = "github:XPrismOrg/xserver?ref=v26.12.2027";
+      url = "github:XPrismOrg/xserver/v27.01.01";
       flake = false;
     };
     # The desktop. nexo-update moves it to the newest release, or to
