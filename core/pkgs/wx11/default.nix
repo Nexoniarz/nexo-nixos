@@ -1,7 +1,7 @@
 # WX11: runs Wayland applications as ordinary X11 windows on XPrism (the
 # reverse of XWayland). Built from xserver's wx11/ directory, same release
 # as ../xprism. The session starts it (../../desktop/xprism.nix):
-#   WAYLAND_DISPLAY=wayland-0 some-wayland-app
+#   WAYLAND_DISPLAY=wx11-0 some-wayland-app
 { lib, rustPlatform, pkg-config, libxkbcommon, xprism }:
 
 rustPlatform.buildRustPackage {

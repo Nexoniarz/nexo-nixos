@@ -13,7 +13,16 @@
 
   # Waydroid: Android in a container. On XPrism its window comes through
   # WX11, which the session starts (../desktop/xprism.nix).
-  virtualisation.waydroid.enable = true;
+  virtualisation.waydroid = {
+    enable = true;
+    # Its network script wants the old iptables otherwise, and kernel 7.4 has
+    # no ip_tables module. By itself it looks for wayland-0, not for WX11.
+    package = pkgs.waydroid-nftables.overrideAttrs (old: {
+      preFixup = ''
+        makeWrapperArgs+=(--set-default WAYLAND_DISPLAY wx11-0)
+      '' + old.preFixup;
+    });
+  };
   environment.systemPackages = [ pkgs.qemu ];
   users.users.${config.nexo.mainUser}.extraGroups = [ "libvirtd" ];
 
