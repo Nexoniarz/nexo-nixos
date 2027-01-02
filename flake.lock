@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798886056,
-        "narHash": "sha256-FXTpGYIkkdihfzaacqI05gVhgRYiSCbbUeL4HX8dp9M=",
+        "lastModified": 1798888228,
+        "narHash": "sha256-9KGQbEtP1OsD4Ui0ZVWFTBU8hD+ThKMHu5m4zk2Grww=",
         "owner": "Nexoniarz",
         "repo": "NexoDesktopEnvironment",
-        "rev": "db765f57d3c703d2afadab93d32cb555cffc5166",
+        "rev": "ff6783ff3e4e87ede30bbf31c2e1ad4850a5f527",
         "type": "github"
       },
       "original": {
