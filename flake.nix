@@ -17,6 +17,13 @@
     nde = {
       url = "github:Nexoniarz/NexoDesktopEnvironment";
       inputs.nixpkgs.follows = "nixpkgs";
+      inputs.novatoolkit.follows = "novatoolkit";
+    };
+    # The toolkit NDE is made with. An input of its own, so that nexo-update
+    # gets its newest commit, not the one NDE's flake.lock happens to name.
+    novatoolkit = {
+      url = "github:Nexoniarz/novatoolkit";
+      flake = false;
     };
     xprism-control = {
       url = "github:XPrismOrg/xprism-control/v26.12.01";

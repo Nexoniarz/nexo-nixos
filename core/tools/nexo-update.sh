@@ -198,30 +198,35 @@ update_xprism() {
 }
 
 # NDE follows its newest release like XPrism, and its main branch while it has none.
+# novatoolkit, which it is made with, always follows its main branch.
 NDE_REPO=Nexoniarz/NexoDesktopEnvironment
-nde_locked() { jq -r '.nodes.nde.locked.rev // empty' "$FLAKE/flake.lock"; }
+locked_rev() { jq -r --arg input "$1" '.nodes[$input].locked.rev // empty' "$FLAKE/flake.lock"; }
 
 update_nde() {
-  local cur new before after
+  local cur new before after ntk_before ntk_after
   NDE_MOVED=""
   grep -q "\"github:${NDE_REPO}[/\"]" "$FLAKE/flake.nix" || return 0
-  before=$(nde_locked)
+  before=$(locked_rev nde)
+  ntk_before=$(locked_rev novatoolkit)
   cur=$(sed -n "s|.*\"github:$NDE_REPO/\(v[0-9.]*\)\".*|\1|p" "$FLAKE/flake.nix")
   new=$(newest_tag "$NDE_REPO" || true)
   if [ -n "$new" ] && [ "$new" != "$cur" ]; then
     as_owner sed -i "s|\"github:${NDE_REPO}[^\"]*\"|\"github:$NDE_REPO/$new\"|" "$FLAKE/flake.nix"
   fi
   # --refresh: Nix would otherwise trust what it knew of the branch for up to an hour.
-  if ! as_owner nix --extra-experimental-features "nix-command flakes" flake update nde --refresh --flake "$FLAKE" >> "$LOG" 2>&1; then
+  if ! as_owner nix --extra-experimental-features "nix-command flakes" flake update nde novatoolkit --refresh --flake "$FLAKE" >> "$LOG" 2>&1; then
     g checkout -q -- flake.lock
     [ "$new" = "$cur" ] || as_owner sed -i "s|\"github:${NDE_REPO}[^\"]*\"|\"github:$NDE_REPO${cur:+/$cur}\"|" "$FLAKE/flake.nix"
-    warn "Could not get the newest NDE; keeping ${cur:-${before:0:7}} (see $LOG)"
+    warn "Could not get the newest NDE and novatoolkit; keeping ${cur:-${before:0:7}} (see $LOG)"
     return 0
   fi
-  after=$(nde_locked)
-  if [ "$before" = "$after" ]; then ok "NDE is the newest (${new:-${after:0:7}})"; return 0; fi
-  NDE_MOVED=" NDE ${cur:-${before:0:7}} → ${new:-${after:0:7}}"
-  ok "New$NDE_MOVED"
+  after=$(locked_rev nde)
+  ntk_after=$(locked_rev novatoolkit)
+  if [ "$before" = "$after" ]; then ok "NDE is the newest (${new:-${after:0:7}})"
+  else NDE_MOVED=" NDE ${cur:-${before:0:7}} → ${new:-${after:0:7}}"; fi
+  if [ "$ntk_before" = "$ntk_after" ]; then ok "novatoolkit is the newest (${ntk_after:0:7})"
+  else NDE_MOVED="${NDE_MOVED:+$NDE_MOVED,} novatoolkit ${ntk_before:0:7} → ${ntk_after:0:7}"; fi
+  if [ -n "$NDE_MOVED" ]; then ok "New$NDE_MOVED"; fi
   return 0
 }
 
